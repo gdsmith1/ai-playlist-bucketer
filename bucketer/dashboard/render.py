@@ -11,8 +11,8 @@ from ..models import Enrichment, Group
 from .analysis import analyze
 
 STATIC = Path(__file__).parent / "static"
-LANES = ["sky", "hero", "bubbles", "water", "animals", "ui", "polish"]  # stylesheet order after style.css; ui holds all page chrome
-SCENE_LANES = ["sky", "hero", "water", "animals", "bubbles"]  # each has aero/<lane>.html injected at <!--SCENE:<lane>-->
+LANES = ["sky", "hero", "bubbles", "water", "animals", "ui", "polish", "v3"]  # stylesheet order after style.css; ui holds all page chrome
+SCENE_LANES = ["sky", "hero", "water", "animals", "bubbles", "v3"]  # each has aero/<lane>.html injected at <!--SCENE:<lane>-->
 SECTIONS = [
     "stats",
     "clusters",
@@ -28,6 +28,7 @@ SECTIONS = [
     "selected",
     "playlist",
     "tabs",
+    "fx",
 ]  # page order; each file draws one section
 
 
