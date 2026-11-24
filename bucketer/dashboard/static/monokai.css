@@ -79,5 +79,3 @@ select{background:var(--panel);border:1px solid var(--line);color:var(--fg);padd
 .tag{color:var(--muted)}
 .note{padding:16px;border:1px dashed var(--line);border-radius:6px;color:var(--muted);margin-top:16px}
 .chips .chip{cursor:default;margin:1px 4px 1px 0}.chip.other{color:var(--muted)}
-/* Aero-only chrome hidden in this theme */
-.startorb,.sndbtn{display:none}

@@ -1,6 +1,7 @@
-/* theme: toggle between the Aero look (default) and the original Monokai look; choice is remembered in localStorage */
-{const root=document.documentElement,btn=document.getElementById("themebtn"),mono=document.getElementById("theme-monokai"),aero=document.getElementById("theme-aero"),scenery=document.getElementById("scenery");
- const apply=t=>{const m=t==="monokai";root.dataset.theme=t;mono.media=m?"all":"not all";aero.media=m?"not all":"all";scenery.hidden=m;
-  btn.textContent=m?"Switch to Aero":"Switch to Monokai";btn.setAttribute("aria-pressed",m);btn.setAttribute("aria-label",m?"Monokai theme on; switch to Aero":"Aero theme on; switch to Monokai")};
- apply(root.dataset.theme);
- btn.onclick=()=>{const t=root.dataset.theme==="monokai"?"aero":"monokai";apply(t);try{localStorage.setItem("dashboard-theme",t)}catch(e){}}}
+/* theme: toggle between the registered themes (THEMES in render.py, embedded as data-themes on the button); choice is remembered in localStorage */
+{const root=document.documentElement,btn=document.getElementById("themebtn"),themes=JSON.parse(btn.dataset.themes),keys=themes.map(t=>t.key);
+ const label=k=>themes.find(t=>t.key===k).label;
+ const apply=k=>{root.dataset.theme=k;themes.forEach(t=>{document.getElementById("theme-"+t.key).media=t.key===k?"all":"not all"});
+  const next=keys[(keys.indexOf(k)+1)%keys.length];btn.textContent="Switch to "+label(next);btn.setAttribute("aria-label",label(k)+" theme on; switch to "+label(next))};
+ apply(keys.includes(root.dataset.theme)?root.dataset.theme:keys[0]);
+ btn.onclick=()=>{const k=keys[(keys.indexOf(root.dataset.theme)+1)%keys.length];apply(k);try{localStorage.setItem("dashboard-theme",k)}catch(e){}}}
