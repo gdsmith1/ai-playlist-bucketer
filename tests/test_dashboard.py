@@ -191,9 +191,16 @@ class DashboardTest(unittest.TestCase):
         a = analyze([])
         self.assertEqual((a["albums"], a["songs"], a["clusters"], a["outliers"]), (0, 0, [], []))
 
+    def test_render_has_theme_toggle_with_both_stylesheets(self):
+        html = render(analyze([], None), {})
+        self.assertIn('id="themebtn"', html)
+        self.assertIn('id="theme-monokai"', html)
+        self.assertIn('id="theme-aero"', html)
+        self.assertIn("--bg:#272822", html)  # the Monokai palette is embedded for the toggle
+
     def test_render_embeds_json_and_escapes_script_close(self):
         html = render(analyze([pair("</script><b>", "x", [("t", 100)])]), {"t": {"summary": "</script>", "reach": 1}})
-        self.assertEqual(html.count("</script>"), 1)  # only the page's own closing tag
+        self.assertEqual(html.count("</script>"), 2)  # only the page's own closing tags (theme bootstrap + main script)
         embedded = re.search(r"const D=(.*?);const COLORS", html, re.DOTALL).group(1)
         self.assertEqual(json.loads(embedded)["info"]["t"]["summary"], "</script>")
 

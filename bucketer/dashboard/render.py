@@ -29,6 +29,7 @@ SECTIONS = [
     "playlist",
     "tabs",
     "fx",
+    "theme",
 ]  # page order; each file draws one section
 
 
@@ -54,7 +55,9 @@ def render(analysis: dict, tag_info: dict[str, dict]) -> str:
     data = json.dumps({**analysis, "info": tag_info}, ensure_ascii=False).replace("</", "<\\/")
     script = "\n".join([_read("app.js")] + [_read(f"sections/{name}.js") for name in SECTIONS])
     css = "\n".join([_read("style.css")] + [_read(f"aero/{name}.css") for name in LANES])
-    page = _read("page.html").replace("/*CSS*/", inline_assets(css)).replace("/*JS*/", script)
+    page = (
+        _read("page.html").replace("/*CSS-MONOKAI*/", _read("monokai.css")).replace("/*CSS*/", inline_assets(css)).replace("/*JS*/", script)
+    )
     for name in SCENE_LANES:
         page = page.replace(f"<!--SCENE:{name}-->", _read(f"aero/{name}.html"))
     return page.replace("/*DATA*/null", data)
