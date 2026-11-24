@@ -16,12 +16,12 @@ SCENE_LANES = ["sky", "hero", "water", "animals", "bubbles", "v3"]  # each has a
 # Every visual mode lives here. `css` files are concatenated in order into <style id="theme-<key>">; only the active theme's sheet is enabled.
 # The first theme is the default. Markup that exists for one theme only carries data-theme-only="<key>" (see static/THEMES.md).
 THEMES = [
-    {"key": "aero", "label": "Frutiger Aero", "css": ["style.css"] + [f"aero/{name}.css" for name in LANES]},
     {
         "key": "monokai",
         "label": "Monokai",
         "css": ["monokai.css"],
     },  # frozen: must stay byte-identical to the pre-Aero stylesheet (tests/test_dashboard_themes.py)
+    {"key": "aero", "label": "Frutiger Aero", "css": ["style.css"] + [f"aero/{name}.css" for name in LANES]},
 ]
 SECTIONS = [
     "stats",
@@ -70,7 +70,7 @@ def theme_style(theme: dict, enabled: bool) -> str:
 
 def render(analysis: dict, tag_info: dict[str, dict]) -> str:
     data = json.dumps({**analysis, "info": tag_info}, ensure_ascii=False).replace("</", "<\\/")
-    script = "\n".join([_read("app.js")] + [_read(f"sections/{name}.js") for name in SECTIONS])
+    script = "\n".join([_read("themes.js"), _read("app.js")] + [_read(f"sections/{name}.js") for name in SECTIONS])
     styles = "\n".join(theme_style(t, enabled=i == 0) for i, t in enumerate(THEMES))
     page = _read("page.html").replace("/*THEME-STYLES*/", styles).replace("/*JS*/", script)
     page = page.replace("/*DEFAULT*/", THEMES[0]["key"]).replace(

@@ -1,6 +1,6 @@
 /* fx: count-up on stat numbers, optional WebAudio chimes (off by default, speaker button in the taskbar) */
 {const root=document.documentElement,calm=matchMedia("(prefers-reduced-motion:reduce)").matches;
- if(!calm){
+ if(!calm&&tv("fx")){
   document.querySelectorAll(".stat b").forEach(el=>{const m=el.textContent.match(/^(\D*)([\d,]+)(\D*)$/);if(!m)return;
    const end=+m[2].replace(/,/g,""),t0=performance.now(),dur=900;if(!(end>0))return;
    const tick=t=>{const k=Math.min(1,(t-t0)/dur),v=Math.round(end*(1-Math.pow(1-k,3)));el.textContent=m[1]+v.toLocaleString()+m[3];if(k<1)requestAnimationFrame(tick)};requestAnimationFrame(tick)})}

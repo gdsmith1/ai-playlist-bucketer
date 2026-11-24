@@ -1,5 +1,8 @@
 import hashlib
+import json
 import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -41,6 +44,18 @@ class ThemeTest(unittest.TestCase):
         self.assertRegex(self.html, r'id="scenery" data-theme-only="aero"')
         self.assertRegex(self.html, r'id="homebtn" class="startorb" data-theme-only="aero"')
         self.assertIn('themeOnly="aero"', (STATIC / "sections" / "fx.js").read_text())
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_every_theme_defines_the_same_keys(self):
+        script = (
+            (STATIC / "themes.js").read_text()
+            + ";console.log(JSON.stringify(Object.fromEntries(Object.entries(THEME_VALUES).map(([k, v]) => [k, Object.keys(v).sort()]))))"
+        )
+        prelude = "const el=()=>null,document={documentElement:{dataset:{}}};"
+        out = subprocess.run(["node", "-e", prelude + script], capture_output=True, text=True, check=True).stdout
+        keys = json.loads(out)
+        self.assertEqual(set(keys), {t["key"] for t in THEMES})
+        self.assertEqual(keys["aero"], keys["monokai"])
 
     def test_no_theme_branching_in_section_scripts(self):
         for path in Path(STATIC, "sections").glob("*.js"):

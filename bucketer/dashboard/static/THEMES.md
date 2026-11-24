@@ -1,17 +1,10 @@
 # Dashboard themes
 
-Two visual modes share one DOM and one set of section scripts: **Frutiger Aero** (default) and **Monokai** (the original look). The toggle is `sections/theme.js`; the registry is `THEMES` in `render.py`.
+Two visual modes share one DOM and one set of section scripts: **Monokai** (the original look, default) and **Frutiger Aero**. The registry is `THEMES` in `render.py`; the toggle is `sections/theme.js` (it reloads the page, so render-time values are re-read).
 
-## Rules
-1. **Monokai is frozen.** `monokai.css` must stay byte-identical to the pre-Aero stylesheet; a hash test enforces it. Never add Monokai fixes there. If it must change, change it deliberately and update the hash in `tests/test_dashboard_themes.py`.
-2. **Keep the DOM in the original (Monokai) order.** Aero relocates things with CSS (e.g. the tab bar is `position:fixed` at the bottom), never by moving markup, so Monokai layout stays exactly as before.
-3. **Markup that exists for one theme only** gets `data-theme-only="<key>"`. One shared rule in `page.html` hides it elsewhere. No per-theme hide rules inside a theme's CSS, no JS branching on the theme.
-4. **Add a row below** for every deliberate difference, and a test if it is structural.
+## Where a difference is allowed to live (pick exactly one)
+1. **A value or behaviour in JS** -> add the key to **both** columns of `THEME_VALUES` in `themes.js` and read it with `tv("<key>")`. This is the only place JS differs per theme; sections never check the theme themselves (a test enforces it). Examples: colour palette, heat ramp, list truncation, hover tooltips and click bubbles, the empty-tab note.
+2. **Markup that only one theme owns** -> `data-theme-only="<key>"`. One shared rule in `page.html` hides it in the other theme. Examples: scenery, start orb, sound button, the orb sentence under "Suggested buckets".
+3. **Pure styling** -> that theme's stylesheet. `monokai.css` is frozen byte-for-byte (hash test); Aero lives in `style.css` + `aero/*.css`. The tab bar is in the original DOM position and only Aero's CSS pins it to the bottom.
 
-## Deliberate differences
-| Thing | Aero | Monokai | Mechanism |
-|---|---|---|---|
-| Scenery (sky, hero, water, animals, bubbles) | shown | absent | `#scenery[data-theme-only=aero]` |
-| Start orb (home button) | shown | absent | `data-theme-only=aero` |
-| Sound button | shown | absent | `data-theme-only=aero`, set in `fx.js` |
-| Tab bar (`.dock`) | fixed to the bottom of the window | in flow under the stats, as originally | `.dock` styles exist only in `aero/polish.css` |
+Keep the DOM in the original (Monokai) order; Aero relocates with CSS, never by moving markup. Monokai values in `themes.js` are copied from `main` before the redesign.
