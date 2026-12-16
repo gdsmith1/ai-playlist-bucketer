@@ -71,7 +71,7 @@ jobs:
 
   commits:
     # Every commit in the PR must be a conventional commit: merge commits land them on main as-is,
-    # and python-semantic-release reads them to pick the next version.
+    # and python-semantic-release reads them to decide whether and how to tag the next release.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     steps:
