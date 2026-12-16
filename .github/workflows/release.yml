@@ -9,8 +9,9 @@ permissions:
 
 jobs:
   release:
-    # Reads conventional commits since the last tag, bumps project.version in pyproject.toml, updates
-    # CHANGELOG.md, pushes the release commit and tag, and creates the GitHub release. Builds and publishes nothing.
+    # Reads conventional commits since the last vX.Y.Z tag and, if they warrant a release, tags this commit, pushes only
+    # the tag and creates the GitHub release with generated notes. It never commits to main (the branch rulesets would
+    # block it) and builds or publishes nothing. Tags are not covered by the rulesets, so no bypass is needed.
     runs-on: ubuntu-26.04
     concurrency:
       group: ${{ github.workflow }}-release-${{ github.ref_name }}
@@ -20,17 +21,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.ref_name }}
           fetch-depth: 0
-      # Release exactly the commit that triggered this run, even if main has moved on.
-      - run: git reset --hard "${GITHUB_SHA}"
       - run: pipx install poetry==2.5.3
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
           cache: poetry
       - run: poetry install --no-interaction --only release
-      - run: poetry run semantic-release version
+      - run: poetry run semantic-release version --no-commit --no-changelog
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GIT_COMMIT_AUTHOR: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
