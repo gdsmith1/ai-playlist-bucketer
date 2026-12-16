@@ -38,7 +38,9 @@ class JevClientTest(unittest.TestCase):
         self.assertEqual(c.usage, {"input_tokens": 10, "output_tokens": 2, "call_count": 1})
         c2 = self.client()
         key = hashlib.sha256(f"{c2.fingerprint}\nAlbum: X by Y".encode()).hexdigest()
-        self.assertEqual(c2.cache.get(key), {"label": "y|x", "scores": {"punk": 1.7}, "confidence": {"punk": 0.9}, "fingerprint": c2.fingerprint})
+        self.assertEqual(
+            c2.cache.get(key), {"label": "y|x", "scores": {"punk": 1.7}, "confidence": {"punk": 0.9}, "fingerprint": c2.fingerprint}
+        )
 
     def test_request_sends_state_and_score_questions(self):
         self.client().score("t", "l")
@@ -85,6 +87,7 @@ class JevClientTest(unittest.TestCase):
 
     def _write_legacy(self):
         import json
+
         legacy = {"label": "l", "scores": {"punk": 0.5}, "confidence": {"punk": 1.0}}
         with open(self.path, "w") as f:
             json.dump({hashlib.sha256(b"t").hexdigest(): legacy}, f)

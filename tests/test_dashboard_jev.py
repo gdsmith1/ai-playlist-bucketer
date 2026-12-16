@@ -13,11 +13,16 @@ def rec(artist, songs, buckets, scores, matched):
     return {"artist": artist, "album": "x", "songs": songs, "buckets": buckets, "jev": {"scores": scores, "matched": matched}}
 
 
-RESULT = {"threshold": 1.0, "buckets": {"stoner": {"description": "d", "source": "recommended"}, "mine": {"description": "", "source": "custom"}}}
-RECORDS = [rec("a", 3, ["stoner"], {"stoner": 1.5, "mine": 0.2}, ["stoner"]),
-           rec("b", 2, ["stoner"], {"stoner": 0.8, "mine": 1.1}, ["mine"]),
-           rec("c", 1, [], {"stoner": 1.2, "mine": 1.3}, ["stoner", "mine"]),
-           rec("d", 4, [], {"stoner": 0.1, "mine": 0.0}, [])]
+RESULT = {
+    "threshold": 1.0,
+    "buckets": {"stoner": {"description": "d", "source": "recommended"}, "mine": {"description": "", "source": "custom"}},
+}
+RECORDS = [
+    rec("a", 3, ["stoner"], {"stoner": 1.5, "mine": 0.2}, ["stoner"]),
+    rec("b", 2, ["stoner"], {"stoner": 0.8, "mine": 1.1}, ["mine"]),
+    rec("c", 1, [], {"stoner": 1.2, "mine": 1.3}, ["stoner", "mine"]),
+    rec("d", 4, [], {"stoner": 0.1, "mine": 0.0}, []),
+]
 
 
 class JevResultsTest(unittest.TestCase):
@@ -45,8 +50,11 @@ class RenderJevTest(unittest.TestCase):
             patcher = mock.patch.object(analysis_module, name, 1)
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.result = {"threshold": 1.0, "buckets": {"stoner rock": {"description": "d", "source": "recommended"}},
-                       "albums": [{"scores": {"stoner rock": 0.9 if i else 1.2}, "matched": [] if i else ["stoner rock"]} for i in range(len(PAIRS))]}
+        self.result = {
+            "threshold": 1.0,
+            "buckets": {"stoner rock": {"description": "d", "source": "recommended"}},
+            "albums": [{"scores": {"stoner rock": 0.9 if i else 1.2}, "matched": [] if i else ["stoner rock"]} for i in range(len(PAIRS))],
+        }
 
     def test_record_and_section_only_with_jev(self):
         a = analyze(PAIRS, self.result)
@@ -87,13 +95,20 @@ class SongsAndTabsTest(unittest.TestCase):
     def test_song_dicts_from_lines(self):
         from bucketer.dashboard import song_dicts
         from bucketer.models import Group
+
         lines = ["A , one , X , 2001", "B , two , Y , 2002", "A , three , X , 2001"]
         groups = [Group("a|x", "A", "X", "2001", [0, 2]), Group("b|y", "B", "Y", "2002", [1])]
         self.assertEqual([(s["title"], s["group"]) for s in song_dicts(lines, groups)], [("one", 0), ("two", 1), ("three", 0)])
 
     def test_page_has_three_tabs_with_and_without_jev(self):
-        for result in (None, {"threshold": 1.0, "buckets": {"k": {"description": "", "source": "custom"}},
-                              "albums": [{"scores": {"k": 0.5}, "matched": []} for _ in PAIRS]}):
+        for result in (
+            None,
+            {
+                "threshold": 1.0,
+                "buckets": {"k": {"description": "", "source": "custom"}},
+                "albums": [{"scores": {"k": 0.5}, "matched": []} for _ in PAIRS],
+            },
+        ):
             html = render(analyze(PAIRS, result), {})
             self.assertIn('role="tablist"', html)
             for name in ("recommended", "selected", "playlist"):

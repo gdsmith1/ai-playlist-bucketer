@@ -58,7 +58,7 @@ def _jaccard(a: set[int], b: set[int]) -> float:
 
 def cohesion(tags: list[str], members: dict[str, set[int]]) -> float | None:
     """Mean pairwise Jaccard overlap between the albums carrying each tag of a cluster; None for a single-tag cluster."""
-    pairs = [(a, b) for i, a in enumerate(tags) for b in tags[i + 1:]]
+    pairs = [(a, b) for i, a in enumerate(tags) for b in tags[i + 1 :]]
     return round(sum(_jaccard(members[a], members[b]) for a, b in pairs) / len(pairs), 3) if pairs else None
 
 
@@ -95,8 +95,13 @@ def merge_by_artist(outliers: list[dict]) -> list[dict]:
             merged[o["artist"]] = {**o, "albums": list(o["albums"])}
             continue
         best = o if o["fit"] > m["fit"] else m
-        merged[o["artist"]] = {**best, "albums": m["albums"] + o["albums"], "songs": m["songs"] + o["songs"], "cover": m["cover"] or o["cover"],
-                               "tags": list(dict.fromkeys(m["tags"] + o["tags"]))[:6]}
+        merged[o["artist"]] = {
+            **best,
+            "albums": m["albums"] + o["albums"],
+            "songs": m["songs"] + o["songs"],
+            "cover": m["cover"] or o["cover"],
+            "tags": list(dict.fromkeys(m["tags"] + o["tags"]))[:6],
+        }
     for m in merged.values():
         m["album"] = ", ".join(m["albums"])
     return list(merged.values())
@@ -108,12 +113,25 @@ def coverage_of(records: list[dict], clusters: list[dict]) -> dict:
     for r in records:
         groups["none" if not r["buckets"] else "one" if len(r["buckets"]) == 1 else "several"].append(r)
     size = lambda rs: {"albums": len(rs), "songs": sum(r["songs"] for r in rs)}
-    buckets = [{"seed": c["seed"], "albums": sum(c["seed"] in r["buckets"] for r in records),
-                "songs": sum(r["songs"] for r in records if c["seed"] in r["buckets"])} for c in clusters]
+    buckets = [
+        {
+            "seed": c["seed"],
+            "albums": sum(c["seed"] in r["buckets"] for r in records),
+            "songs": sum(r["songs"] for r in records if c["seed"] in r["buckets"]),
+        }
+        for c in clusters
+    ]
     for b in buckets:
         b["small"] = b["songs"] < SMALL_BUCKET_SONGS
-    return {"threshold": OUTLIER_FIT, "none": size(groups["none"]), "one": size(groups["one"]), "several": size(groups["several"]), "buckets": buckets,
-            "bucket_song_sum": sum(b["songs"] for b in buckets), "borderline": size([r for r in records if r["borderline"]])}
+    return {
+        "threshold": OUTLIER_FIT,
+        "none": size(groups["none"]),
+        "one": size(groups["one"]),
+        "several": size(groups["several"]),
+        "buckets": buckets,
+        "bucket_song_sum": sum(b["songs"] for b in buckets),
+        "borderline": size([r for r in records if r["borderline"]]),
+    }
 
 
 def song_rows_of(songs: list[dict] | None, albums: list[dict]) -> tuple[list[dict], bool]:
@@ -127,10 +145,21 @@ def analyze(pairs: list[tuple[Group, Enrichment]], jev_result: dict | None = Non
     albums = []
     for group, enrichment in pairs:
         weighted = _weighted_tags(enrichment)
-        albums.append({"artist": group.artist, "album": group.album, "songs": len(group.rows), "tags": {n: w for n, (w, _) in weighted.items()},
-                       "sources": {n: s for n, (_, s) in weighted.items()}, "similar": list(enrichment.similar_artists), "similar_full": list(enrichment.similar_full), "cover": enrichment.cover or "",
-                       "year": release_year(group.release_date), "has_album_tags": bool(enrichment.album_tags),
-                       "has_artist_tags": bool(enrichment.artist_tags)})
+        albums.append(
+            {
+                "artist": group.artist,
+                "album": group.album,
+                "songs": len(group.rows),
+                "tags": {n: w for n, (w, _) in weighted.items()},
+                "sources": {n: s for n, (_, s) in weighted.items()},
+                "similar": list(enrichment.similar_artists),
+                "similar_full": list(enrichment.similar_full),
+                "cover": enrichment.cover or "",
+                "year": release_year(group.release_date),
+                "has_album_tags": bool(enrichment.album_tags),
+                "has_artist_tags": bool(enrichment.artist_tags),
+            }
+        )
 
     members: dict[str, set[int]] = {}  # tag -> indexes of albums carrying it
     for i, a in enumerate(albums):
@@ -165,11 +194,16 @@ def analyze(pairs: list[tuple[Group, Enrichment]], jev_result: dict | None = Non
         mine = {i for i, v in affinity.items() if v > 0}
         c["albums"], c["songs"] = len(mine), songs_of(mine)
         ordered = sorted(mine, key=lambda i: (-affinity[i], -albums[i]["songs"]))
-        c["examples"] = [{"artist": albums[i]["artist"], "album": albums[i]["album"], "songs": albums[i]["songs"]} for i in ordered[:EXAMPLES_PER_CLUSTER]]
+        c["examples"] = [
+            {"artist": albums[i]["artist"], "album": albums[i]["album"], "songs": albums[i]["songs"]}
+            for i in ordered[:EXAMPLES_PER_CLUSTER]
+        ]
         c["label_tags"] = sorted(c["tags"], key=lambda t: (-songs_of(members[t]), t))[:LABEL_TAGS]
         c["cohesion"] = cohesion(c["tags"], members)
         c["similar"] = similar_artists([albums[i] for i in ordered], {a["artist"] for a in albums})
-        c["covers"] = [{"url": albums[i]["cover"], "title": f"{albums[i]['artist']} - {albums[i]['album']}"} for i in ordered if albums[i]["cover"]][:COVERS_PER_CLUSTER]
+        c["covers"] = [
+            {"url": albums[i]["cover"], "title": f"{albums[i]['artist']} - {albums[i]['album']}"} for i in ordered if albums[i]["cover"]
+        ][:COVERS_PER_CLUSTER]
     clusters = [c for c in clusters if c["albums"] >= MIN_CLUSTER_ALBUMS and c["songs"] >= MIN_CLUSTER_SONGS]
     clusters.sort(key=lambda c: -c["songs"])
 
@@ -181,18 +215,42 @@ def analyze(pairs: list[tuple[Group, Enrichment]], jev_result: dict | None = Non
         fits = [(sum(w for t, w in specific.items() if t in c["tags"]) / total if total else 0.0, c["seed"]) for c in clusters]
         fit, nearest = max(fits, default=(0.0, None))
         ranked_fits = sorted(fits, key=lambda f: -f[0])
-        records.append({"artist": a["artist"], "album": a["album"], "songs": a["songs"], "cover": a["cover"], "release_year": a["year"],
-                        "tags": [{"name": t, "weight": round(w, 3), "source": a["sources"][t]} for t, w in sorted(a["tags"].items(), key=lambda kv: -kv[1])],
-                        "similar": a["similar"], "cluster_fits": {seed: round(share, 3) for share, seed in fits},
-                        "best_cluster": ranked_fits[0][1] if ranked_fits and ranked_fits[0][0] > 0 else None,
-                        "second_best_cluster": ranked_fits[1][1] if len(ranked_fits) > 1 and ranked_fits[1][0] > 0 else None,
-                        "has_album_tags": a["has_album_tags"], "has_artist_tags": a["has_artist_tags"],
-                        "buckets": [seed for share, seed in fits if share >= OUTLIER_FIT],
-                        "borderline": len(ranked_fits) > 1 and ranked_fits[1][0] > 0 and ranked_fits[0][0] - ranked_fits[1][0] <= BORDERLINE_GAP})
+        records.append(
+            {
+                "artist": a["artist"],
+                "album": a["album"],
+                "songs": a["songs"],
+                "cover": a["cover"],
+                "release_year": a["year"],
+                "tags": [
+                    {"name": t, "weight": round(w, 3), "source": a["sources"][t]}
+                    for t, w in sorted(a["tags"].items(), key=lambda kv: -kv[1])
+                ],
+                "similar": a["similar"],
+                "cluster_fits": {seed: round(share, 3) for share, seed in fits},
+                "best_cluster": ranked_fits[0][1] if ranked_fits and ranked_fits[0][0] > 0 else None,
+                "second_best_cluster": ranked_fits[1][1] if len(ranked_fits) > 1 and ranked_fits[1][0] > 0 else None,
+                "has_album_tags": a["has_album_tags"],
+                "has_artist_tags": a["has_artist_tags"],
+                "buckets": [seed for share, seed in fits if share >= OUTLIER_FIT],
+                "borderline": len(ranked_fits) > 1 and ranked_fits[1][0] > 0 and ranked_fits[0][0] - ranked_fits[1][0] <= BORDERLINE_GAP,
+            }
+        )
         if total == 0 or fit < OUTLIER_FIT:
-            outliers.append({"artist": a["artist"], "album": a["album"], "albums": [a["album"]], "songs": a["songs"], "reason": outlier_reason(a["tags"], total, fits),
-                             "cover": a["cover"], "fit": round(fit, 2), "nearest": nearest if fit > 0 else None,
-                             "tags": sorted(specific or a["tags"], key=lambda t: -a["tags"][t])[:6], "similar": a["similar"]})
+            outliers.append(
+                {
+                    "artist": a["artist"],
+                    "album": a["album"],
+                    "albums": [a["album"]],
+                    "songs": a["songs"],
+                    "reason": outlier_reason(a["tags"], total, fits),
+                    "cover": a["cover"],
+                    "fit": round(fit, 2),
+                    "nearest": nearest if fit > 0 else None,
+                    "tags": sorted(specific or a["tags"], key=lambda t: -a["tags"][t])[:6],
+                    "similar": a["similar"],
+                }
+            )
     if jev_result is not None:
         for record, entry in zip(records, jev_result["albums"], strict=True):
             record["jev"] = jev_record(entry)
@@ -203,7 +261,23 @@ def analyze(pairs: list[tuple[Group, Enrichment]], jev_result: dict | None = Non
     coverage = coverage_of(records, clusters)
     extra = {"jev": summarize(records, jev_result, [c["seed"] for c in clusters])} if jev_result is not None else {}
     song_rows, per_album = song_rows_of(songs, albums)
-    return {**extra, "song_rows": song_rows, "song_rows_per_album": per_album, "albums": len(albums), "songs": total_songs, "tags": tag_stats, "heat_tags": heat_tags, "heat": heat, "clusters": clusters, "outliers": outliers,
-            "outlier_fit": OUTLIER_FIT, "outlier_songs": sum(o["songs"] for o in outliers), "album_records": records, "coverage": coverage,
-            "similar_network": similar_to_outliers(albums, records, outliers), "quality": quality_stats(records), "noise": noise_audit(records),
-            "decades": decade_stats(records, [c["seed"] for c in clusters])}
+    return {
+        **extra,
+        "song_rows": song_rows,
+        "song_rows_per_album": per_album,
+        "albums": len(albums),
+        "songs": total_songs,
+        "tags": tag_stats,
+        "heat_tags": heat_tags,
+        "heat": heat,
+        "clusters": clusters,
+        "outliers": outliers,
+        "outlier_fit": OUTLIER_FIT,
+        "outlier_songs": sum(o["songs"] for o in outliers),
+        "album_records": records,
+        "coverage": coverage,
+        "similar_network": similar_to_outliers(albums, records, outliers),
+        "quality": quality_stats(records),
+        "noise": noise_audit(records),
+        "decades": decade_stats(records, [c["seed"] for c in clusters]),
+    }

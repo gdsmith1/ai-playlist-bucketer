@@ -50,7 +50,12 @@ def suggest_buckets(clusters: list[dict]) -> dict[str, dict]:
     suggested: dict[str, dict] = {}
     for c in clusters:
         key = bucket_key(c["seed"], set(suggested))
-        suggested[key] = {"description": describe(c["tags"], example_artists(c.get("examples", []))), "tags": c["tags"][:CHOICE_TAGS], "albums": c["albums"], "songs": c["songs"]}
+        suggested[key] = {
+            "description": describe(c["tags"], example_artists(c.get("examples", []))),
+            "tags": c["tags"][:CHOICE_TAGS],
+            "albums": c["albums"],
+            "songs": c["songs"],
+        }
     return suggested
 
 
@@ -105,7 +110,7 @@ def load_custom(path: str, taken: set[str], run_dir: str | None = None) -> dict[
     except json.JSONDecodeError as e:
         raise SystemExit(f"{path}: not valid JSON ({e})")
     if not isinstance(data, dict):
-        raise SystemExit(f"{path}: must be a JSON object of {{bucket: {{\"description\": ...}}}}")
+        raise SystemExit(f'{path}: must be a JSON object of {{bucket: {{"description": ...}}}}')
     custom: dict[str, dict] = {}
     for key, bucket in data.items():
         if key == FALLBACK_BUCKET:
@@ -119,7 +124,9 @@ def load_custom(path: str, taken: set[str], run_dir: str | None = None) -> dict[
     return custom
 
 
-def choose_buckets(suggested: dict[str, dict], select: str | None, buckets_path: str | None = None, run_dir: str | None = None) -> dict[str, dict]:
+def choose_buckets(
+    suggested: dict[str, dict], select: str | None, buckets_path: str | None = None, run_dir: str | None = None
+) -> dict[str, dict]:
     """Recommended plus custom buckets as {key: {"description": ..., "source": ...}}. Exits rather than choosing nothing."""
     asked = False
     if select is not None:
@@ -128,7 +135,9 @@ def choose_buckets(suggested: dict[str, dict], select: str | None, buckets_path:
         keys = []
     elif not interactive():
         if buckets_path is None:
-            raise SystemExit("No terminal to ask in. Pass --select all|none|a,b,c and/or --buckets PATH (suggested bucket names are in the dashboard).")
+            raise SystemExit(
+                "No terminal to ask in. Pass --select all|none|a,b,c and/or --buckets PATH (suggested bucket names are in the dashboard)."
+            )
         keys = []
     else:
         asked = True
@@ -162,7 +171,9 @@ def write_selected(run_dir: str, selected: dict[str, dict]) -> str:
 def confirm_spend(jev, texts: list[str], bucket_count: int, yes: bool = False, sample: int = SAMPLE_TEXTS) -> None:
     """Show what scoring will cost (calls for albums not already cached) and exit unless the user explicitly proceeds."""
     pending = [t for t in dict.fromkeys(texts) if not jev.is_cached(t)]
-    print(f"\njev: {len(pending)} call(s) needed for {len(texts)} album(s) ({len(texts) - len(pending)} cached), each asking {bucket_count} bucket question(s)")
+    print(
+        f"\njev: {len(pending)} call(s) needed for {len(texts)} album(s) ({len(texts) - len(pending)} cached), each asking {bucket_count} bucket question(s)"
+    )
     if not pending:
         return
     for text in pending[:sample]:

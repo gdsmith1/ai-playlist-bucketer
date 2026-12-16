@@ -39,8 +39,11 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(first, sorted(first, key=lambda l: int(l.split(" , ")[0][1:])))
 
     def test_group_rows_shares_album_and_keeps_first_fields(self):
-        lines = [row("Kyuss", "1", "Wretch", "1991-01-01"), row("Sleep", "2", "Dopesmoker"),
-                 row("Kyuss; Guest", "3", "Wretch (Deluxe Edition)", "2011-01-01")]
+        lines = [
+            row("Kyuss", "1", "Wretch", "1991-01-01"),
+            row("Sleep", "2", "Dopesmoker"),
+            row("Kyuss; Guest", "3", "Wretch (Deluxe Edition)", "2011-01-01"),
+        ]
         groups = group_rows(lines)
         self.assertEqual([g.rows for g in groups], [[0, 2], [1]])
         self.assertEqual((groups[0].artist, groups[0].album, groups[0].release_date), ("Kyuss", "Wretch", "1991-01-01"))

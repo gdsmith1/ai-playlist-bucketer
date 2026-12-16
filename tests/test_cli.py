@@ -11,8 +11,11 @@ from bucketer.dashboard import analysis as analysis_module
 from bucketer.models import Enrichment
 
 HEADER = "Artist(s) Name , Track Name , Album Name , Release Date , Length , ISRC"
-ROWS = ["Kyuss , Green Machine , Wretch , 1991 , 3:00 , X", "Kyuss , Demon Cleaner , Wretch (Deluxe Edition) , 1991 , 3:00 , X",
-        "Sleep , Dopesmoker , Dopesmoker , 2003 , 3:00 , X"]
+ROWS = [
+    "Kyuss , Green Machine , Wretch , 1991 , 3:00 , X",
+    "Kyuss , Demon Cleaner , Wretch (Deluxe Edition) , 1991 , 3:00 , X",
+    "Sleep , Dopesmoker , Dopesmoker , 2003 , 3:00 , X",
+]
 
 
 def write_custom():
@@ -44,8 +47,12 @@ class EndToEndTest(unittest.TestCase):
         fake_jev = mock.Mock(usage={"input_tokens": 0, "output_tokens": 0, "call_count": 0})
         fake_jev.is_cached.return_value = False
         fake_jev.score.side_effect = lambda text, label: (scores or {})[label]
-        with mock.patch.object(cli, "load_dotenv"), mock.patch.object(cli, "LastfmClient", return_value=fake_lastfm), \
-                mock.patch.object(cli, "JevClient", return_value=fake_jev) as self.jev_cls, contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(cli, "load_dotenv"),
+            mock.patch.object(cli, "LastfmClient", return_value=fake_lastfm),
+            mock.patch.object(cli, "JevClient", return_value=fake_jev) as self.jev_cls,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             cli.main(["p.csv", *extra])
         return fake_jev, os.path.join("runs", os.listdir("runs")[0])
 
@@ -56,7 +63,10 @@ class EndToEndTest(unittest.TestCase):
     def test_real_run_writes_buckets_one_jev_call_per_album(self):
         jev, run_dir = self.run_main(scores={"kyuss|wretch": {"stoner_rock": 2}, "sleep|dopesmoker": {"stoner_rock": 0}})
         self.assertEqual(jev.score.call_count, 2)
-        self.assertEqual(sorted(os.listdir(run_dir)), ["dashboard.html", "other.csv", "recommended_buckets.json", "selected_buckets.json", "stoner_rock.csv"])
+        self.assertEqual(
+            sorted(os.listdir(run_dir)),
+            ["dashboard.html", "other.csv", "recommended_buckets.json", "selected_buckets.json", "stoner_rock.csv"],
+        )
         self.assertEqual(self.read(run_dir, "stoner_rock.csv"), [HEADER, *ROWS[:2]])
         self.assertEqual(self.read(run_dir, "other.csv"), [HEADER, ROWS[2]])
 
@@ -72,10 +82,12 @@ class EndToEndTest(unittest.TestCase):
 
     def test_all_albums_fetched_before_selection_and_scoring(self):
         seen = {}
+
         def fake_choose(suggested, select, buckets_path=None, run_dir=None):
             seen["fetched"] = fake_lastfm_calls()
             seen["suggested"] = list(suggested)
             return {"stoner_rock": {"description": "d", "source": "recommended"}}
+
         fake_lastfm_calls = lambda: self.lastfm.fetch.call_count
         with mock.patch.object(cli, "choose_buckets", side_effect=fake_choose):
             self.run_main(scores={"kyuss|wretch": {"stoner_rock": 0}, "sleep|dopesmoker": {"stoner_rock": 0}})
@@ -103,17 +115,25 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(self.jev_cls.call_args.args[0], {"mine": {"description": "Mine", "source": "custom"}})
         self.assertEqual(wd.call_count, 2)
         self.assertNotIn("jev_result", wd.call_args_list[0].kwargs)
-        self.assertEqual(wd.call_args.kwargs["jev_result"], {
-            "threshold": 0.8, "buckets": {"mine": {"description": "Mine", "source": "custom"}},
-            "albums": [{"scores": {"mine": 2}, "matched": ["mine"]}, {"scores": {"mine": 0}, "matched": []}]})
+        self.assertEqual(
+            wd.call_args.kwargs["jev_result"],
+            {
+                "threshold": 0.8,
+                "buckets": {"mine": {"description": "Mine", "source": "custom"}},
+                "albums": [{"scores": {"mine": 2}, "matched": ["mine"]}, {"scores": {"mine": 0}, "matched": []}],
+            },
+        )
 
     def test_real_run_no_dashboard_flag(self):
         _, run_dir = self.run_main("--no-dashboard", scores={"kyuss|wretch": {"stoner_rock": 0}, "sleep|dopesmoker": {"stoner_rock": 0}})
         self.assertNotIn("dashboard.html", os.listdir(run_dir))
 
     def test_real_run_declined_at_confirmation_never_scores(self):
-        with mock.patch("bucketer.checkpoint.interactive", return_value=True), mock.patch("bucketer.checkpoint.ask_confirm", return_value=False), \
-                self.assertRaises(SystemExit):
+        with (
+            mock.patch("bucketer.checkpoint.interactive", return_value=True),
+            mock.patch("bucketer.checkpoint.ask_confirm", return_value=False),
+            self.assertRaises(SystemExit),
+        ):
             self.run_main(yes=False)
         self.jev_cls.return_value.score.assert_not_called()
 

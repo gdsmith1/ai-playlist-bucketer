@@ -23,13 +23,29 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=7, help="Random seed for --sample")
     parser.add_argument("--threshold", type=float, default=0.8, help="Minimum score for an album to be included in a bucket")
     parser.add_argument("--dry-run", action="store_true", help="Skip jev scoring; only fetch metadata and print what would be sent")
-    parser.add_argument("--yes", action="store_true", help="Proceed with the jev calls without asking for confirmation (needed when there is no terminal)")
+    parser.add_argument(
+        "--yes", action="store_true", help="Proceed with the jev calls without asking for confirmation (needed when there is no terminal)"
+    )
     parser.add_argument("--no-dashboard", action="store_true", help="Skip writing the genre dashboard (dashboard.html in the run folder)")
-    parser.add_argument("--similar", action="store_true", help="Fetch up to 30 similar artists per artist for the dashboard (one extra Last.fm call per uncached artist)")
-    parser.add_argument("--select", help="Recommended buckets to score with, skipping the checklist: 'all', 'none' or a comma-separated list of bucket names")
-    parser.add_argument("--buckets", help="Custom bucket file ({name: {\"description\": ...}}), path relative to the repo root; added to --select, skips the file prompt")
-    parser.add_argument("--refresh-lastfm", action="store_true", help="Ignore the existing Last.fm cache and overwrite it with fresh lookups")
-    parser.add_argument("--refresh-jev", action="store_true", help="Ignore the existing jev score cache and overwrite it (spends jev tokens on a real run)")
+    parser.add_argument(
+        "--similar",
+        action="store_true",
+        help="Fetch up to 30 similar artists per artist for the dashboard (one extra Last.fm call per uncached artist)",
+    )
+    parser.add_argument(
+        "--select",
+        help="Recommended buckets to score with, skipping the checklist: 'all', 'none' or a comma-separated list of bucket names",
+    )
+    parser.add_argument(
+        "--buckets",
+        help='Custom bucket file ({name: {"description": ...}}), path relative to the repo root; added to --select, skips the file prompt',
+    )
+    parser.add_argument(
+        "--refresh-lastfm", action="store_true", help="Ignore the existing Last.fm cache and overwrite it with fresh lookups"
+    )
+    parser.add_argument(
+        "--refresh-jev", action="store_true", help="Ignore the existing jev score cache and overwrite it (spends jev tokens on a real run)"
+    )
     parser.add_argument("--jev-cache", default=JEV_CACHE_PATH, help="Path to the jev score cache JSON")
     return parser.parse_args(argv)
 

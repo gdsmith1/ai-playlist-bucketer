@@ -24,6 +24,14 @@ def decade_stats(records: list[dict], seeds: list[str]) -> dict:
         dated = sum(hist["counts"])
         top = max(range(len(decades)), key=lambda i: hist["counts"][i])
         share = hist["counts"][top] / dated if dated else 0.0
-        clusters.append({"seed": seed, **hist, "dated": dated, "top_decade": decades[top], "top_share": round(share, 2),
-                         "dominated": dated >= MIN_DATED and share >= DOMINANT_SHARE})
+        clusters.append(
+            {
+                "seed": seed,
+                **hist,
+                "dated": dated,
+                "top_decade": decades[top],
+                "top_share": round(share, 2),
+                "dominated": dated >= MIN_DATED and share >= DOMINANT_SHARE,
+            }
+        )
     return {"decades": decades, "overall": histogram(records), "clusters": clusters}

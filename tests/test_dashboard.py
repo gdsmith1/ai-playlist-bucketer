@@ -12,9 +12,13 @@ from bucketer.models import Enrichment, Group
 
 
 def pair(artist, album, tags, songs=1, artist_tags=None):
-    return (Group(key=f"{artist}|{album}", artist=artist, album=album, release_date="", rows=list(range(songs))),
-            Enrichment(album_tags=[{"name": n, "count": c} for n, c in tags] if tags is not None else None,
-                       artist_tags=[{"name": n, "count": c} for n, c in artist_tags] if artist_tags else None))
+    return (
+        Group(key=f"{artist}|{album}", artist=artist, album=album, release_date="", rows=list(range(songs))),
+        Enrichment(
+            album_tags=[{"name": n, "count": c} for n, c in tags] if tags is not None else None,
+            artist_tags=[{"name": n, "count": c} for n, c in artist_tags] if artist_tags else None,
+        ),
+    )
 
 
 PAIRS = [
@@ -50,8 +54,11 @@ class DashboardTest(unittest.TestCase):
         self.assertNotIn("post-punk", cluster["tags"])
 
     def test_umbrella_tags_never_seed_or_join_buckets(self):
-        pairs = [pair("A", "1", [("rock", 100), ("stoner rock", 90)], songs=5), pair("B", "2", [("rock", 100), ("doom metal", 90)], songs=5),
-                 pair("C", "3", [("rock", 100), ("stoner rock", 80)], songs=5)]
+        pairs = [
+            pair("A", "1", [("rock", 100), ("stoner rock", 90)], songs=5),
+            pair("B", "2", [("rock", 100), ("doom metal", 90)], songs=5),
+            pair("C", "3", [("rock", 100), ("stoner rock", 80)], songs=5),
+        ]
         a = analyze(pairs)
         clustered = {t for c in a["clusters"] for t in c["tags"]}
         self.assertNotIn("rock", clustered)
@@ -75,7 +82,11 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(o["reason"], "only umbrella tags")
 
     def test_covers_flow_to_clusters_and_outliers(self):
-        pairs = [pair("A", "1", [("stoner rock", 100)], songs=3), pair("B", "2", [("stoner rock", 90)]), pair("C", "3", None)]  # untagged, so always an outlier
+        pairs = [
+            pair("A", "1", [("stoner rock", 100)], songs=3),
+            pair("B", "2", [("stoner rock", 90)]),
+            pair("C", "3", None),
+        ]  # untagged, so always an outlier
         pairs[0][1].cover, pairs[2][1].cover = "a.jpg", "c.jpg"
         a = analyze(pairs)
         stoner = next(c for c in a["clusters"] if "stoner rock" in c["tags"])
@@ -98,10 +109,27 @@ class DashboardTest(unittest.TestCase):
 
     def test_outliers_merge_by_artist(self):
         def row(album, songs, fit, reason):
-            return {"artist": "A", "album": album, "albums": [album], "songs": songs, "reason": reason, "cover": "", "fit": fit, "nearest": None, "tags": ["t"], "similar": []}
-        merged = merge_by_artist([row("one", 2, 0.0, "untagged"), row("two", 3, 0.2, "best bucket is x at 20%"), {**row("z", 1, 0.0, "untagged"), "artist": "Z"}])
+            return {
+                "artist": "A",
+                "album": album,
+                "albums": [album],
+                "songs": songs,
+                "reason": reason,
+                "cover": "",
+                "fit": fit,
+                "nearest": None,
+                "tags": ["t"],
+                "similar": [],
+            }
+
+        merged = merge_by_artist(
+            [row("one", 2, 0.0, "untagged"), row("two", 3, 0.2, "best bucket is x at 20%"), {**row("z", 1, 0.0, "untagged"), "artist": "Z"}]
+        )
         a = next(m for m in merged if m["artist"] == "A")
-        self.assertEqual((len(merged), a["songs"], a["album"], a["albums"], a["fit"], a["reason"]), (2, 5, "one, two", ["one", "two"], 0.2, "best bucket is x at 20%"))
+        self.assertEqual(
+            (len(merged), a["songs"], a["album"], a["albums"], a["fit"], a["reason"]),
+            (2, 5, "one, two", ["one", "two"], 0.2, "best bucket is x at 20%"),
+        )
 
     def test_repeat_albums_by_one_artist_are_one_outlier_row(self):
         a = analyze(PAIRS + [pair("Nobody", "Else", None, songs=2)])
@@ -128,8 +156,13 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(similar_artists(albums, {"Mine"}), ["Y", "X", "Y2"])
 
     def test_coverage_counts_every_album_once(self):
-        pairs = [pair("K", "1", [("stoner rock", 100)], songs=3), pair("D", "2", [("doom metal", 100)], songs=2),
-                 pair("M", "3", [("stoner rock", 100), ("post-punk", 100)], songs=4), pair("N", "4", None), pair("J", "5", [("post-punk", 100)], songs=1)]
+        pairs = [
+            pair("K", "1", [("stoner rock", 100)], songs=3),
+            pair("D", "2", [("doom metal", 100)], songs=2),
+            pair("M", "3", [("stoner rock", 100), ("post-punk", 100)], songs=4),
+            pair("N", "4", None),
+            pair("J", "5", [("post-punk", 100)], songs=1),
+        ]
         with mock.patch.object(analysis_module, "JOIN_SIMILARITY", 2.0):  # every tag its own bucket
             a = analyze(pairs)
         cov = a["coverage"]
@@ -185,12 +218,16 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual((nothing["tags"], nothing["best_cluster"], nothing["second_best_cluster"]), ([], None, None))
 
     def test_release_year_is_parsed_defensively(self):
-        self.assertEqual([release_year(d) for d in ("2004-05-01", "1999", "", "0000-00-00", "n/a", "12345")], [2004, 1999, None, None, None, None])
+        self.assertEqual(
+            [release_year(d) for d in ("2004-05-01", "1999", "", "0000-00-00", "n/a", "12345")], [2004, 1999, None, None, None, None]
+        )
 
     def test_write_dashboard_fetches_info_for_top_tags(self):
         asked = []
         with tempfile.TemporaryDirectory() as tmp:
-            path = write_dashboard(tmp, PAIRS, lambda t: asked.append(t) or ({"summary": "Heavy.", "reach": 2} if t == "stoner rock" else None))
+            path = write_dashboard(
+                tmp, PAIRS, lambda t: asked.append(t) or ({"summary": "Heavy.", "reach": 2} if t == "stoner rock" else None)
+            )
             self.assertEqual(path, os.path.join(tmp, "dashboard.html"))
             with open(path, encoding="utf-8") as f:
                 self.assertIn("Heavy.", f.read())
@@ -200,8 +237,11 @@ class DashboardTest(unittest.TestCase):
 class ClusterLimitsTest(unittest.TestCase):
     def test_cluster_count_is_capped_and_overflow_tags_are_left_out(self):
         pairs = [pair(f"A{i}", "x", [(f"tag{i}", 100)], songs=2) for i in range(5) for _ in range(3)]
-        with mock.patch.object(analysis_module, "MAX_CLUSTERS", 3), mock.patch.object(analysis_module, "MIN_CLUSTER_ALBUMS", 1), \
-                mock.patch.object(analysis_module, "MIN_CLUSTER_SONGS", 1):
+        with (
+            mock.patch.object(analysis_module, "MAX_CLUSTERS", 3),
+            mock.patch.object(analysis_module, "MIN_CLUSTER_ALBUMS", 1),
+            mock.patch.object(analysis_module, "MIN_CLUSTER_SONGS", 1),
+        ):
             a = analyze(pairs)
         self.assertEqual(len(a["clusters"]), 3)
         self.assertEqual(sum(len(c["tags"]) for c in a["clusters"]), 3)  # tag3 and tag4 attach nowhere
@@ -219,7 +259,9 @@ class ClusterLimitsTest(unittest.TestCase):
         self.assertIn("one off", [t["tag"] for t in a["tags"]])  # still listed in Top tags
 
     def test_unrelated_tag_never_attaches_at_zero_similarity(self):
-        pairs = [pair(f"A{i}", "x", [("alpha", 100)], songs=5) for i in range(10)] + [pair(f"B{i}", "y", [("beta", 100)], songs=5) for i in range(9)]
+        pairs = [pair(f"A{i}", "x", [("alpha", 100)], songs=5) for i in range(10)] + [
+            pair(f"B{i}", "y", [("beta", 100)], songs=5) for i in range(9)
+        ]
         with mock.patch.object(analysis_module, "MAX_CLUSTERS", 1):
             a = analyze(pairs)
         self.assertEqual([c["tags"] for c in a["clusters"]], [["alpha"]])

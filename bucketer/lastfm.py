@@ -32,7 +32,9 @@ OK, NOT_FOUND, ERROR = "ok", "not_found", "error"
 class Throttle:
     """Ensures consecutive `wait()` calls are at least `min_interval` seconds apart."""
 
-    def __init__(self, min_interval: float, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> None:
+    def __init__(
+        self, min_interval: float, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep
+    ) -> None:
         self.min_interval = min_interval
         self._clock = clock
         self._sleep = sleep
@@ -195,7 +197,9 @@ class LastfmClient:
         raw = (data.get("similarartists") or {}).get("artist") or []
         if isinstance(raw, dict):
             raw = [raw]
-        return OK, [{"name": s["name"], "match": round(float(s.get("match") or 0), 4)} for s in raw if isinstance(s, dict) and s.get("name")]
+        return OK, [
+            {"name": s["name"], "match": round(float(s.get("match") or 0), 4)} for s in raw if isinstance(s, dict) and s.get("name")
+        ]
 
     @staticmethod
     def _cover_url(data: dict) -> str:
