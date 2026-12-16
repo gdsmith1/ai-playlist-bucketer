@@ -1,0 +1,66 @@
+/* lane: animals (z20, so they pass "behind" the card column). Facing: dolphin, clownfish photos face LEFT; moorish idol, goldfish, face RIGHT. Underwater swimmers live between the dock (62px) and the waterline (--aw-h). Dolphins break the surface at the crest line, with a splash crown (ring + droplet fan) timed to the leap; a single dolphin leaps in the right-hand water, clear of the monitor on the left. */
+.aero-animals-front{position:fixed;inset:0;z-index:8;pointer-events:none;overflow:hidden;--dw:clamp(190px,calc((100vw - 1100px) / 2 + 70px),400px);
+ --ai-dol:url(img/aero_dolphin_leap.webp);--ai-clown:url(img/aero_clownfish_big.webp);--ai-idol:url(img/aero_moorish_idol.webp)}
+.aero-animals-front,.v3-mon{--ai-gold:url(img/aero_goldfish.webp)}
+.aero-animals-front i,.aero-animals-front b{display:block;font-style:normal}
+.aero-img{display:block;width:100%;height:100%;background-repeat:no-repeat;background-position:center;background-size:contain}
+.aero-dol{background-image:var(--ai-dol)}.aero-clown{background-image:var(--ai-clown)}.aero-idol{background-image:var(--ai-idol)}.aero-gold{background-image:var(--ai-gold)}
+.aero-dolphin .aero-img{filter:saturate(1.05) contrast(1.04) drop-shadow(0 0 1.5px #fff) drop-shadow(0 7px 6px rgba(4,60,120,.4))}
+.aero-big .aero-img,.aero-gold{filter:saturate(1.35) contrast(1.06) drop-shadow(0 0 1.5px #fff) drop-shadow(0 7px 6px rgba(4,60,120,.4))}
+/* underwater swimmers get a cyan caustic cast and a soft contact shadow on the seabed */
+.aero-big .aero-img{filter:saturate(1.35) contrast(1.05) drop-shadow(0 0 7px rgba(0,230,255,.55)) drop-shadow(0 5px 5px rgba(0,50,110,.35))}
+
+.aero-big{position:absolute;left:0}
+.aero-big::after{content:"";position:absolute;left:12%;right:12%;bottom:-12%;height:12%;border-radius:50%;background:rgba(0,30,90,.35);filter:blur(5px)}
+.aero-big .aero-bob{width:100%;height:100%;animation:aero-bob 6s ease-in-out infinite alternate}
+/* tail wag: skew pivoting at the head (fish facing left pivot left, facing right pivot right) */
+.aero-big .aero-img{animation:aero-wag .55s ease-in-out infinite alternate;transform-origin:var(--ph,20%) 50%}
+.aero-idol-a{--ph:80%;bottom:calc(var(--dock) + 30px);width:clamp(130px,12vw,210px);aspect-ratio:700/538;translate:-260px 0;animation:aero-swim-r 95s linear -30s infinite}
+.aero-clown-a{--ph:20%;bottom:calc(var(--dock) + 8px);width:clamp(120px,13vw,200px);aspect-ratio:700/413;translate:calc(100vw + 40px) 0;animation:aero-swim-l 80s linear -22s infinite}
+.aero-clown-a .aero-bob{animation-duration:7s;animation-delay:-2s}
+
+
+
+
+/* leaping dolphins at the crest line, splash crown at exit and entry */
+.aero-leap{position:absolute;right:-24px;bottom:calc(var(--aw-h) - 34px);width:calc(var(--dw)*1.5);height:0}
+.aero-leap{--dw:clamp(190px,calc((100vw - 1100px) / 2 + 70px),320px)}
+.aero-leapclip{pointer-events:none;position:absolute;left:0;right:0;bottom:0;height:calc(var(--dw)*2);overflow:hidden}
+.aero-dolphin{position:absolute;right:0;bottom:0;width:var(--dw);aspect-ratio:700/450;translate:0 0;animation:aero-leap-x 12s linear var(--off,0s) infinite}
+.aero-dolphin .aero-img{animation:aero-leap-y 12s var(--off,0s) infinite;transform:translateY(130%)}
+.aero-foam{position:absolute;bottom:calc(var(--dw)*-.07);width:calc(var(--dw)*.9);height:calc(var(--dw)*.24);margin-left:calc(var(--dw)*-.45);border-radius:50%;opacity:0;
+ background:radial-gradient(ellipse 50% 55% at 50% 55%,rgba(255,255,255,.98) 0,rgba(255,255,255,.85) 38%,rgba(210,242,255,.5) 66%,rgba(255,255,255,0) 100%);
+ filter:drop-shadow(0 0 5px rgba(255,255,255,.9));transform-origin:50% 80%}
+/* crown: expanding ring + fan of droplets */
+.aero-foam::after{content:"";position:absolute;left:8%;right:8%;bottom:55%;height:150%;background:radial-gradient(circle at 10% 70%,#fff 0 5%,transparent 6%),radial-gradient(circle at 26% 38%,#fff 0 6%,transparent 7%),radial-gradient(circle at 42% 18%,#fff 0 5%,transparent 6%),radial-gradient(circle at 58% 12%,#fff 0 6%,transparent 7%),radial-gradient(circle at 74% 34%,#fff 0 5%,transparent 6%),radial-gradient(circle at 90% 66%,#fff 0 6%,transparent 7%);filter:drop-shadow(0 0 3px rgba(150,230,255,.9))}
+.aero-foam-a{left:72%;animation:aero-foam 12s ease-out calc(.6s + var(--off,0s)) infinite}
+.aero-foam-b{left:38%;animation:aero-foam 12s ease-out calc(5.6s + var(--off,0s)) infinite}
+.aero-dr,.aero-tr{position:absolute;bottom:0;border-radius:50%;opacity:0;
+ background:radial-gradient(circle at 35% 30%,#fff 0,rgba(255,255,255,.95) 30%,rgba(190,235,255,.75) 70%,rgba(120,200,250,.5) 100%);
+ box-shadow:0 0 4px rgba(255,255,255,.9),0 1px 2px rgba(10,90,170,.35)}
+.aero-dr{width:calc(var(--r)*3);height:calc(var(--r)*3);margin-left:calc(var(--r)*-1.5);animation:aero-dx 12s linear infinite,aero-dy 12s infinite;animation-delay:calc(var(--dl) + var(--off,0s))}
+.aero-dr-a{left:72%}.aero-dr-b{left:38%}
+.aero-tr{left:var(--lx);bottom:calc(var(--dw)*var(--by));width:8px;height:11px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;animation:aero-fall 12s cubic-bezier(.5,0,1,.6) infinite;animation-delay:calc(var(--dl) + var(--off,0s))}
+
+@keyframes aero-swim-r{from{translate:-260px 0}to{translate:calc(100vw + 60px) 0}}
+@keyframes aero-swim-l{from{translate:calc(100vw + 40px) 0}to{translate:-300px 0}}
+@keyframes aero-bob{from{transform:translateY(-10px) rotate(-3deg)}to{transform:translateY(12px) rotate(3deg)}}
+@keyframes aero-wag{from{transform:skewY(-5deg) rotate(-1.5deg)}to{transform:skewY(5deg) rotate(1.5deg)}}
+@keyframes aero-leap-x{0%,5%{translate:0 0}49%,100%{translate:-10% 0}}
+@keyframes aero-leap-y{
+ 0%,4%{transform:translateY(130%) rotate(80deg);animation-timing-function:ease-out}
+ 27%{transform:translateY(-92%) rotate(14deg);animation-timing-function:ease-in}
+ 50%{transform:translateY(130%) rotate(-28deg)}
+ 100%{transform:translateY(130%) rotate(-28deg)}}
+@keyframes aero-foam{0%{opacity:0;transform:scale(.3,.3)}4%{opacity:1;transform:scale(.7,.8)}16%{opacity:.95;transform:scale(1.15,1)}28%,100%{opacity:0;transform:scale(1.5,.9)}}
+@keyframes aero-dx{0%{opacity:0;translate:0 0}1%{opacity:1}13%{opacity:.9}14%,100%{opacity:0;translate:var(--dx) 0}}
+@keyframes aero-dy{0%{transform:translateY(0);animation-timing-function:ease-out}6%{transform:translateY(calc(var(--dy)*-1));animation-timing-function:ease-in}14%,100%{transform:translateY(8px)}}
+@keyframes aero-fall{0%{opacity:0;transform:translateY(0)}2%{opacity:.95}9%{opacity:.9}11%,100%{opacity:0;transform:translateY(calc(var(--dw)*var(--by)))}}
+
+@media (prefers-reduced-motion:reduce){
+ .aero-animals-front *,.aero-animals-front{animation:none!important}
+ .aero-idol-a{translate:12vw 0}.aero-clown-a{translate:calc(100vw - 100% - 14vw) 0}
+ .aero-dolphin{translate:-12% 0}.aero-dolphin .aero-img{transform:translateY(-30%) rotate(14deg)}
+ .aero-foam,.aero-dr,.aero-tr{display:none}
+}
+@media (prefers-contrast:more),(forced-colors:active){.aero-animals-front{display:none}}

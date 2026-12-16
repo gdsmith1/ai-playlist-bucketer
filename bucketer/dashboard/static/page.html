@@ -1,17 +1,24 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en" data-theme="/*DEFAULT*/"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Genre Dashboard</title>
-<style>
-/*CSS*/
-</style></head><body><main>
+<link rel="icon" href="data:,">
+<script>try{var t=localStorage.getItem("dashboard-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+/*THEME-STYLES*/
+<style>/* shared by every theme: the toggle, and the single rule that hides markup a theme does not own (data-theme-only="<theme>") */
+html:not([data-theme="aero"]) [data-theme-only="aero"],html:not([data-theme="monokai"]) [data-theme-only="monokai"]{display:none!important}
+.themebtn{position:fixed;top:10px;right:12px;z-index:1000;padding:5px 12px;border-radius:14px;border:1px solid #888;background:rgba(40,40,40,.75);color:#fff;font:600 12px ui-monospace,Menlo,Consolas,monospace;cursor:pointer}.themebtn:hover,.themebtn:focus-visible{outline:2px solid #66d9ef}</style>
+</head><body>
+<button type="button" class="themebtn" id="themebtn" data-themes="/*THEMES*/[]"></button>
+<div id="scenery" data-theme-only="aero"><!--SCENE:sky--><!--SCENE:hero--><!--SCENE:water--><!--SCENE:animals--><!--SCENE:bubbles--><!--SCENE:v3--></div>
+<main>
 <h1>Genre Dashboard</h1><div class="sub">Built from Last.fm tags; the recommendations involve no jev. Click any tag for its Last.fm description (when it has one).</div>
 <div class="stats" id="stats"></div>
-<div role="tablist" aria-label="Dashboard sections" class="tabs" id="tabs">
+<nav class="dock" aria-label="Taskbar"><button type="button" id="homebtn" class="startorb" data-theme-only="aero" aria-label="Home: first tab"></button><div role="tablist" aria-label="Dashboard sections" class="tabs" id="tabs">
 <button role="tab" type="button" id="tab-recommended" aria-controls="panel-recommended" data-tab="recommended">Recommended buckets</button>
 <button role="tab" type="button" id="tab-selected" aria-controls="panel-selected" data-tab="selected">Selected buckets</button>
-<button role="tab" type="button" id="tab-playlist" aria-controls="panel-playlist" data-tab="playlist">Full playlist</button></div>
+<button role="tab" type="button" id="tab-playlist" aria-controls="panel-playlist" data-tab="playlist">Full playlist</button></div></nav>
 <section role="tabpanel" id="panel-recommended" aria-labelledby="tab-recommended" tabindex="0">
-<h2>Suggested buckets</h2><div class="sub">Tags that tend to appear on the same albums, biggest first. A starting point, not a final answer.</div><div class="cards" id="clusters"></div>
+<h2>Suggested buckets</h2><div class="sub">Tags that tend to appear on the same albums, biggest first. A starting point, not a final answer.<span data-theme-only="aero"> Each card's orb colour is the bucket's colour in the charts below.</span></div><div class="cards" id="clusters"></div>
 <h2>Bucket sizes and coverage</h2><div class="sub" id="covsub"></div><div class="stack" id="covstack"></div><div class="legend" id="covlegend"></div><div id="covbars"></div>
 <label class="sub"><input type="checkbox" id="bord"> show borderline albums only (top two fits within 10 points)</label><div class="scroll" id="bordwrap"><table><tbody id="bordbody"></tbody></table></div>
 <div class="drill" id="bucketdrill" hidden></div>
@@ -21,7 +28,7 @@
 <h2>Outliers</h2><div class="sub" id="outsub"></div>
 <input id="q" placeholder="filter artist, album or tag" aria-label="filter outliers">
 <div class="scroll"><table><thead><tr id="oh"></tr></thead><tbody id="ob"></tbody></table></div>
-<button class="more" id="zerotoggle" aria-expanded="false"></button>
+<button class="more sun" id="zerotoggle" aria-expanded="false"></button>
 <div class="scroll" id="zerobox" hidden><table><tbody id="oz"></tbody></table></div>
 <h2>All albums</h2><div class="sub">Every album in the run. Click a row (or press Enter) for its tags, fit to each bucket and similar artists.</div>
 <input id="aq" placeholder="search artist, album or tag" aria-label="search all albums"><div class="scroll" id="allalbums"></div>
@@ -29,6 +36,7 @@
 </section>
 <section role="tabpanel" id="panel-selected" aria-labelledby="tab-selected" tabindex="0" hidden></section>
 <section role="tabpanel" id="panel-playlist" aria-labelledby="tab-playlist" tabindex="0" hidden></section>
+
 <script>
 /*JS*/
 </script></main></body></html>

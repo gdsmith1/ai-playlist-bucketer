@@ -1,0 +1,27 @@
+/* lane: water (z2). Cyan tiled surface with sliding caustics, diagonal wave crest with foam strip, meniscus line, underwater light shafts + bubble swarm, sparkles. Band height is --aw-h; the dock covers its last 62px. */
+.aero-water{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.aero-water{z-index:2}
+.aero-water,.v3-wx{--aw-tile:url(img/aero_water.webp)}
+.aero-water i,.aero-water div{position:absolute;display:block;font-style:normal}
+.aw-band{left:0;right:0;bottom:0;height:var(--aw-h)}
+.aw-body{left:0;right:0;top:34px;bottom:0;overflow:hidden;background:linear-gradient(180deg,#2fd2f4 0,#00b4e6 22%,#0a84cc 55%,#073f93 100%)}
+.aw-tile{inset:0;overflow:hidden}
+.aw-tile i{left:0;top:0;width:calc(100% + 512px);height:calc(100% + 512px);background:var(--aw-tile) 0 0/var(--ts) repeat}
+.aw-tile.t1{--ts:300px;-webkit-mask-image:linear-gradient(180deg,#000 0,#000 25%,rgba(0,0,0,.25) 70%,transparent);mask-image:linear-gradient(180deg,#000 0,#000 25%,rgba(0,0,0,.25) 70%,transparent)}
+.aw-tile.t2{--ts:480px;mix-blend-mode:screen;opacity:.3;-webkit-mask-image:linear-gradient(180deg,rgba(0,0,0,.4),#000 60%);mask-image:linear-gradient(180deg,rgba(0,0,0,.4),#000 60%)}
+.aw-tile.t1 i{animation:aw-sl1 28s linear infinite}
+.aw-tile.t2 i{animation:aw-sl2 40s linear infinite}
+@keyframes aw-sl1{to{translate:-300px -300px}}
+@keyframes aw-sl2{from{translate:-480px 0}to{translate:0 -480px}}
+.aw-shaft{left:var(--x);top:0;width:var(--w);height:100%;transform:skewX(-18deg);mix-blend-mode:screen;background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(190,250,255,.16) 55%,transparent 92%);opacity:.5;animation:aw-shaft var(--d) ease-in-out var(--l) infinite alternate}
+@keyframes aw-shaft{from{opacity:.15;translate:-14px 0}to{opacity:.6;translate:14px 0}}
+.aw-ub{left:var(--x);bottom:0;width:var(--s);height:var(--s);border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff 0 18%,rgba(255,255,255,.25) 40%,rgba(255,255,255,.08) 70%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.7);opacity:0;animation:aw-ub var(--d) ease-out var(--l) infinite}
+@keyframes aw-ub{0%{opacity:0;translate:0 0}12%{opacity:.9}100%{opacity:0;translate:6px calc(var(--aw-h) * -.6)}}
+/* crest: diagonal wave, light surface gradient, meniscus line, foam strip */
+.aw-crest{left:-100px;top:0;width:calc(100% + 200px);height:70px;overflow:visible;animation:aw-sway 12s ease-in-out infinite alternate;filter:drop-shadow(0 -2px 3px rgba(255,255,255,.55))}
+.aw-f1{animation:aw-foam 6s linear infinite}
+@keyframes aw-foam{to{stroke-dashoffset:-108}}
+@keyframes aw-sway{to{translate:90px 0}}
+.aw-gl{left:var(--x);top:var(--y);width:var(--s);height:var(--s);translate:-50% -50%;background:#fff;clip-path:polygon(50% 0,56% 44%,100% 50%,56% 56%,50% 100%,44% 56%,0 50%,44% 44%);filter:drop-shadow(0 0 4px #fff);animation:as-twinkle 3.4s ease-in-out var(--d) infinite}
+@media (prefers-reduced-motion:reduce){.aero-water *{animation:none!important}.aw-gl{opacity:.9}}
+@media (prefers-contrast:more),(forced-colors:active){.aero-water{display:none}}
