@@ -14,7 +14,7 @@ Sorts a playlist CSV into genre buckets. Each **album** is described to `jev` on
 
 ## Install
 
-Requires Python 3.10+ and [Poetry](https://python-poetry.org/).
+Requires Python 3.11+ and [Poetry](https://python-poetry.org/).
 
 ```
 poetry install
