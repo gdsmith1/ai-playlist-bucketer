@@ -5,8 +5,25 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      # Only propose versions that have been public for a week. Security updates are never delayed.
+      default-days: 7
     commit-message:
       prefix: ci
     groups:
       actions:
+        patterns: ["*"]
+
+  # Opens PRs to bump the exact pins in pyproject.toml and poetry.lock.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      # Only propose versions that have been public for a week. Security updates are never delayed.
+      default-days: 7
+    commit-message:
+      prefix: build
+    groups:
+      python:
         patterns: ["*"]
