@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx install poetry==2.5.3
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+          cache: poetry
+      - run: poetry install --no-interaction
+      - run: poetry check --lock
+      - run: poetry run ruff check . --exclude .claude
+      - run: poetry run ruff format --check . --exclude .claude
+
+  test:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10.22", "3.15.3"]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx install poetry==2.5.3
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: poetry
+      - run: poetry install --no-interaction
+      # Offline: Last.fm and the jev SDK are mocked, no secrets needed.
+      - run: poetry run python -m unittest discover tests -v
+
+  commits:
+    # Every commit in the PR must be a conventional commit: merge commits land them on main as-is,
+    # and python-semantic-release reads them to pick the next version.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: pipx install poetry==2.5.3
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+          cache: poetry
+      - run: poetry install --no-interaction
+      - run: poetry run cz check --rev-range "${BASE_SHA}..${HEAD_SHA}"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+  actions-lock:
+    # Fails if .github/workflows/actions.lock is missing an action or is stale; regenerate with `gh actions-lock`.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/gh-actions-lock@verify/v0.5.1

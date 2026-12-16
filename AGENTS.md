@@ -22,6 +22,9 @@ All paths are relative to the repo root, which is also where commands must be ru
 | Buckets | `runs/<ts>/recommended_buckets.json`, `runs/<ts>/selected_buckets.json`, `buckets.json` | recommended = all suggestions, written every run incl. dry runs; selected = what was scored, each with `source` (`recommended`/`custom`); `buckets.json` at the repo root is the suggested home for a user-owned custom file (`{key: {"description"}}`, loaded via the prompt or `--buckets`), never written by code, do not edit |
 | Playlist input | `spotlistr-exported-playlist.csv` | local, gitignored |
 | Secrets | `.env` | `LASTFM_API_KEY`, `TYPESAFE_API_KEY` |
+| CI | `.github/workflows/` | `ci.yml` on PRs and pushes to `main`: `poetry check --lock`, `ruff check`, `ruff format --check`, the offline unittest suite on 3.10 and 3.15, `cz check` on every PR commit, and `gh actions-lock` verify; `pr-title.yml` checks the PR title is conventional; `release.yml` runs python-semantic-release on `main`. Every `uses:` is an exact tag locked in `actions.lock`; no secrets |
+| Actions lockfile | `.github/workflows/actions.lock` | machine-generated, never edit by hand: after changing any `uses:` run `gh actions-lock` (extension `github/gh-actions-lock`) and commit the result |
+| Releases | `[tool.semantic_release]` in `pyproject.toml`, `CHANGELOG.md` | python-semantic-release bumps `project.version`, updates `CHANGELOG.md` and tags `vX.Y.Z` from conventional commits on `main`; builds and publishes nothing |
 
 `*.json`, `*.csv`, `runs/`, `.env` are gitignored, so none of the above data files show up in `git status`.
 
@@ -38,8 +41,12 @@ poetry run python -m unittest tests.test_lastfm.LastfmTest.test_error_not_cached
 # safe run: Last.fm only, prints the jev input per album, no jev calls
 poetry run python -m bucketer spotlistr-exported-playlist.csv --sample 300 --seed 7 --dry-run
 
-# lint (ruff is a dev dependency)
+# lint and format check (ruff is a dev dependency; `poetry run ruff format . --exclude .claude` fixes formatting)
 poetry run ruff check . --exclude .claude
+poetry run ruff format --check . --exclude .claude
+
+# commit messages (CI checks every commit in a PR)
+poetry run cz check --rev-range origin/main..HEAD
 
 # real run (spends jev tokens, needs explicit user approval)
 poetry run python -m bucketer spotlistr-exported-playlist.csv --sample 300 --seed 7
@@ -47,6 +54,7 @@ poetry run python -m bucketer spotlistr-exported-playlist.csv --sample 300 --see
 Other flags: `--limit N` (first N rows; **default is all rows**, so always pass `--dry-run`, `--sample` or `--limit` when testing), `--threshold X` (default 0.8), `--select all|none|a,b,c` and `--buckets PATH` (one of them is needed for real runs without a TTY), `--no-dashboard`, `--similar` (one extra Last.fm call per uncached artist for the dashboard's similar-artists section; never needed for tests), `--yes` (skips the confirmation; never pass it without owner approval), `--jev-cache PATH`, `--refresh-lastfm`, `--refresh-jev` (see README or `-h`). The `--refresh-*` flags replace the whole cache file with only the albums from that run, so back the file up first.
 
 ## Rules for working here
+- **Conventional commits only** (`feat:`, `fix:`, `chore:`, `docs:`, `ci:`, `style:`, `refactor:`, `test:`, `build:`, `perf:`, `revert:`; `!` or a `BREAKING CHANGE:` footer for breaking changes). CI rejects PRs with any other commit message or PR title, and semantic-release derives the version from them (`feat` → minor, `fix`/`perf` → patch while on 0.x). Do not bump `project.version` or edit `CHANGELOG.md` by hand.
 - **Never run `python -m bucketer` without `--dry-run` unless the user explicitly approves.** Real runs spend jev tokens (a 300-song sample is about 270 calls). Dry runs only call Last.fm, and cached entries make them nearly free.
 - Changing `format_for_jev` output changes every jev cache key, so previously paid-for scores stop being reused. Do it deliberately and say so.
 - Tag filtering in `clean_tags` is re-applied when reading the Last.fm cache, so filter changes need no cache clearing. Changing what gets *fetched* does.
