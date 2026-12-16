@@ -7,6 +7,7 @@ from bucketer.models import Enrichment
 def tag(name, count=0):
     return {"name": name, "count": count}
 
+
 class FormatForJevTest(unittest.TestCase):
     @staticmethod
     def enrichment(album=None, artist=None, similar=None):
@@ -17,8 +18,9 @@ class FormatForJevTest(unittest.TestCase):
         self.assertEqual(text, "Album: Wretch by Kyuss (1991)")
 
     def test_album_artist_and_similar_sections_without_numbers(self):
-        e = self.enrichment(album=[tag("stoner rock", 100), tag("stoner metal", 86)],
-                            artist=[tag("desert rock", 8)], similar=["Fu Manchu", "Sleep"])
+        e = self.enrichment(
+            album=[tag("stoner rock", 100), tag("stoner metal", 86)], artist=[tag("desert rock", 8)], similar=["Fu Manchu", "Sleep"]
+        )
         text = format_for_jev("Kyuss; Someone", "Wretch (Deluxe Edition)", "1991", e)
         self.assertEqual(
             text,

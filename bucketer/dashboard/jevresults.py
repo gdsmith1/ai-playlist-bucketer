@@ -24,18 +24,42 @@ def summarize(records: list[dict], jev_result: dict, cluster_seeds: list[str]) -
         meta = jev_result["buckets"][key]
         mine = [r for r in records if key in matched(r)]
         top = sorted(mine, key=lambda r: (-r["jev"]["scores"].get(key, 0), -r["songs"]))[:TOP_ALBUMS]
-        row = {"key": key, "description": meta.get("description", ""), "source": meta.get("source", "custom"), "albums": len(mine), "songs": songs(mine),
-               "shared": sum(len(matched(r)) > 1 for r in mine),
-               "top": [{"artist": r["artist"], "album": r["album"], "songs": r["songs"], "score": r["jev"]["scores"].get(key, 0)} for r in top]}
+        row = {
+            "key": key,
+            "description": meta.get("description", ""),
+            "source": meta.get("source", "custom"),
+            "albums": len(mine),
+            "songs": songs(mine),
+            "shared": sum(len(matched(r)) > 1 for r in mine),
+            "top": [
+                {"artist": r["artist"], "album": r["album"], "songs": r["songs"], "score": r["jev"]["scores"].get(key, 0)} for r in top
+            ],
+        }
         if row["source"] == "recommended" and key in seeds:
             by_tags = [r for r in records if key in r["buckets"]]
             both = sum(key in matched(r) for r in by_tags)
-            row["agreement"] = {"jev": len(mine), "tags": len(by_tags), "both": both, "jev_only": len(mine) - both, "tags_only": len(by_tags) - both}
+            row["agreement"] = {
+                "jev": len(mine),
+                "tags": len(by_tags),
+                "both": both,
+                "jev_only": len(mine) - both,
+                "tags_only": len(by_tags) - both,
+            }
         buckets.append(row)
-    near = [{"artist": r["artist"], "album": r["album"], "bucket": k, "score": s} for r in records
-            for k, s in r["jev"]["scores"].items() if k in jev_result["buckets"] and threshold - BORDERLINE_BELOW <= s < threshold]
+    near = [
+        {"artist": r["artist"], "album": r["album"], "bucket": k, "score": s}
+        for r in records
+        for k, s in r["jev"]["scores"].items()
+        if k in jev_result["buckets"] and threshold - BORDERLINE_BELOW <= s < threshold
+    ]
     near.sort(key=lambda b: -b["score"])
-    return {"threshold": threshold, "bucket_count": len(keys), "buckets": buckets,
-            "other": {"albums": len(other), "songs": songs(other)}, "several": {"albums": len(several), "songs": songs(several)},
-            "one": {"albums": len(records) - len(other) - len(several), "songs": songs(records) - songs(other) - songs(several)},
-            "borderline": {"total": len(near), "rows": near[:MAX_BORDERLINE]}, "borderline_below": BORDERLINE_BELOW}
+    return {
+        "threshold": threshold,
+        "bucket_count": len(keys),
+        "buckets": buckets,
+        "other": {"albums": len(other), "songs": songs(other)},
+        "several": {"albums": len(several), "songs": songs(several)},
+        "one": {"albums": len(records) - len(other) - len(several), "songs": songs(records) - songs(other) - songs(several)},
+        "borderline": {"total": len(near), "rows": near[:MAX_BORDERLINE]},
+        "borderline_below": BORDERLINE_BELOW,
+    }

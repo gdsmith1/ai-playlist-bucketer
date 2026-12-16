@@ -12,8 +12,10 @@ def pair(artist, album, album_tags=None, artist_tags=None, songs=1, cover="", da
     def tags(items):
         return [{"name": n, "count": c} for n, c in items] if items else None
 
-    return (Group(key=f"{artist}|{album}", artist=artist, album=album, release_date=date, rows=list(range(songs))),
-            Enrichment(album_tags=tags(album_tags), artist_tags=tags(artist_tags), cover=cover))
+    return (
+        Group(key=f"{artist}|{album}", artist=artist, album=album, release_date=date, rows=list(range(songs))),
+        Enrichment(album_tags=tags(album_tags), artist_tags=tags(artist_tags), cover=cover),
+    )
 
 
 class QualityTest(unittest.TestCase):
@@ -48,8 +50,10 @@ class QualityTest(unittest.TestCase):
 
 class NoiseTest(unittest.TestCase):
     def test_flags_single_album_and_blocklist_tags(self):
-        pairs = [pair("A", "1", album_tags=[("stoner rock", 100), ("nirvana", 90), ("gloomy", 80)], songs=2),
-                 pair("B", "2", album_tags=[("stoner rock", 100), ("nirvana", 90)], songs=1)]
+        pairs = [
+            pair("A", "1", album_tags=[("stoner rock", 100), ("nirvana", 90), ("gloomy", 80)], songs=2),
+            pair("B", "2", album_tags=[("stoner rock", 100), ("nirvana", 90)], songs=1),
+        ]
         noise = analyze(pairs)["noise"]
         rows = {r["tag"]: r for r in noise["rows"]}
         self.assertEqual(set(rows), {"nirvana", "gloomy"})
@@ -91,7 +95,9 @@ class DecadeTest(unittest.TestCase):
     def test_small_or_mixed_clusters_are_not_flagged(self):
         few = analyze([pair("A", "1", album_tags=[("x", 100)], date="1990"), pair("B", "2", album_tags=[("x", 100)], date="1991")])
         self.assertFalse(few["decades"]["clusters"][0]["dominated"])
-        mixed = analyze([pair(f"A{i}", "1", album_tags=[("x", 100)], date=d) for i, d in enumerate(["1970", "1980", "1990", "2000", "2010", "2020"])])
+        mixed = analyze(
+            [pair(f"A{i}", "1", album_tags=[("x", 100)], date=d) for i, d in enumerate(["1970", "1980", "1990", "2000", "2010", "2020"])]
+        )
         self.assertFalse(mixed["decades"]["clusters"][0]["dominated"])
 
     def test_no_usable_dates(self):

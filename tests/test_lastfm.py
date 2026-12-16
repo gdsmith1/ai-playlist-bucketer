@@ -14,8 +14,14 @@ def tags_resp(*pairs, **attr):
 
 
 def info_resp(listeners="1000", playcount="5000", similar=("a", "b", "c", "d", "e", "f")):
-    return {"artist": {"name": "Kyuss", "stats": {"listeners": listeners, "playcount": playcount},
-                       "similar": {"artist": [{"name": s} for s in similar]}, "bio": {"summary": "LONG"}}}
+    return {
+        "artist": {
+            "name": "Kyuss",
+            "stats": {"listeners": listeners, "playcount": playcount},
+            "similar": {"artist": [{"name": s} for s in similar]},
+            "bio": {"summary": "LONG"},
+        }
+    }
 
 
 class Base(unittest.TestCase):
@@ -34,6 +40,7 @@ class Base(unittest.TestCase):
         def fake(params):
             self.calls.append(params)
             return fn(params)
+
         patcher = mock.patch.object(LastfmClient, "_get_json", side_effect=fake)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -43,7 +50,7 @@ class Base(unittest.TestCase):
 
 
 class TagInfoTest(Base):
-    WIKI = "Stoner rock is slow. <a href=\"https://x\">Read more on Last.fm</a>"
+    WIKI = 'Stoner rock is slow. <a href="https://x">Read more on Last.fm</a>'
 
     def test_parses_and_strips_html(self):
         self.script(lambda p: (200, {"tag": {"name": "stoner rock", "total": 9, "reach": 3, "wiki": {"summary": self.WIKI}}}))
@@ -94,6 +101,7 @@ class CoverTest(Base):
             if p["method"] == "artist.getTopTags":
                 return 200, tags_resp(("stoner rock", 100))
             return 200, info_resp()
+
         self.script(respond)
         self.assertEqual(self.p.fetch("Kyuss", "Wretch").cover, "xl.jpg")
         self.assertEqual(self.p.fetch("Kyuss", "Wretch").cover, "xl.jpg")
@@ -129,6 +137,7 @@ class LastfmTest(Base):
             if m == "artist.getTopTags":
                 return 200, tags_resp(("stoner rock", 100), ("Kyuss", 90))
             return 200, info_resp()
+
         self.script(fn)
         e = self.p.fetch("Kyuss", "Wretch (Deluxe Edition)")
         self.assertEqual([t["name"] for t in e.album_tags], ["stoner metal"])
@@ -142,6 +151,7 @@ class LastfmTest(Base):
             if p["method"] == "album.getTopTags":
                 return 200, (tags_resp(("grunge", 100)) if p["album"] == "Alb (Deluxe Edition)" else tags_resp())
             return 200, {"error": 6, "message": "nf"}
+
         self.script(fn)
         e = self.p.fetch("Band", "Alb (Deluxe Edition)")
         self.assertEqual(e.album_tags[0]["name"], "grunge")
@@ -172,11 +182,13 @@ class LastfmTest(Base):
 
     def test_rate_limit_backoff_then_success(self):
         state = {"n": 0}
+
         def fn(p):
             state["n"] += 1
             if state["n"] <= 2:
                 return 200, {"error": 29, "message": "rate"}
             return 200, tags_resp(("rock", 100))
+
         self.script(fn)
         status, _tags = self.p._top_tags("artist.getTopTags", [("artist", "x")])
         self.assertEqual(status, lastfm.OK)
@@ -195,6 +207,7 @@ class LastfmTest(Base):
     def test_artist_shared_across_songs(self):
         def fn(p):
             return 200, info_resp() if p["method"] == "artist.getInfo" else tags_resp(("rock", 100))
+
         self.script(fn)
         self.p.fetch("Kyuss", "X")
         self.p.fetch("Kyuss; Someone", "Y")
@@ -307,6 +320,7 @@ class FetchSimilarTest(Base):
             if p["method"].endswith("getTopTags"):
                 return 200, tags_resp(("stoner rock", 100))
             return 200, info_resp()
+
         self.script(answer)
 
     def test_fetch_without_flag_makes_no_similar_call(self):

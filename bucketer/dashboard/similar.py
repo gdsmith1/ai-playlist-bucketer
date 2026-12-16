@@ -44,7 +44,17 @@ def similar_to_outliers(albums: list[dict], records: list[dict], outliers: list[
                 for seed, songs in counts.items():
                     leaning[seed] += s["match"] * songs / total
         if neighbours:
-            rows.append({"artist": o["artist"], "inside": [s["name"] for s in inside][:6], "outside": [s["name"] for s in outside][:OUTSIDERS_PER_ROW],
-                         "leans": leaning.most_common(1)[0][0] if leaning else None})
-    return {"rows": rows[:ROWS], "with_neighbours": len(rows), "outliers": len(outliers),
-            "recommended": [{"artist": n, "score": round(s, 2)} for n, s in recommended.most_common(RECOMMENDED)]}
+            rows.append(
+                {
+                    "artist": o["artist"],
+                    "inside": [s["name"] for s in inside][:6],
+                    "outside": [s["name"] for s in outside][:OUTSIDERS_PER_ROW],
+                    "leans": leaning.most_common(1)[0][0] if leaning else None,
+                }
+            )
+    return {
+        "rows": rows[:ROWS],
+        "with_neighbours": len(rows),
+        "outliers": len(outliers),
+        "recommended": [{"artist": n, "score": round(s, 2)} for n, s in recommended.most_common(RECOMMENDED)],
+    }

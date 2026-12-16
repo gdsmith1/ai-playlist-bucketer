@@ -31,6 +31,5 @@ class UnknownAlbumTest(unittest.TestCase):
         self.assertFalse(is_unknown_album("Wretch"))
 
 
-
 if __name__ == "__main__":
     unittest.main()

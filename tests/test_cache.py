@@ -34,6 +34,5 @@ class JsonCacheTest(unittest.TestCase):
             self.assertEqual(again.get("y"), 2)
 
 
-
 if __name__ == "__main__":
     unittest.main()

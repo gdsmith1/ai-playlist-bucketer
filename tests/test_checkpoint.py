@@ -9,7 +9,13 @@ from unittest import mock
 from bucketer import checkpoint
 
 CLUSTERS = [
-    {"seed": "stoner rock", "tags": ["stoner rock", "desert rock", "fuzz"], "examples": [{"artist": "Kyuss", "album": "Blues", "songs": 3}, {"artist": "Sleep", "album": "Dopesmoker", "songs": 1}], "albums": 4, "songs": 9},
+    {
+        "seed": "stoner rock",
+        "tags": ["stoner rock", "desert rock", "fuzz"],
+        "examples": [{"artist": "Kyuss", "album": "Blues", "songs": 3}, {"artist": "Sleep", "album": "Dopesmoker", "songs": 1}],
+        "albums": 4,
+        "songs": 9,
+    },
     {"seed": "Post-Punk!", "tags": ["post-punk"], "examples": [], "albums": 2, "songs": 3},
 ]
 
@@ -18,12 +24,17 @@ class SuggestTest(unittest.TestCase):
     def test_keys_and_fixed_template_descriptions(self):
         suggested = checkpoint.suggest_buckets(CLUSTERS)
         self.assertEqual(list(suggested), ["stoner_rock", "post_punk"])
-        self.assertEqual(suggested["stoner_rock"]["description"], "Albums tagged stoner rock, desert rock, fuzz, in the vein of Kyuss, Sleep.")
+        self.assertEqual(
+            suggested["stoner_rock"]["description"], "Albums tagged stoner rock, desert rock, fuzz, in the vein of Kyuss, Sleep."
+        )
         self.assertEqual(suggested["post_punk"]["description"], "Albums tagged post-punk.")
 
     def test_keys_never_collide_or_use_the_fallback_name(self):
-        clusters = [{"seed": "other", "tags": ["other"], "albums": 1, "songs": 1}, {"seed": "Punk", "tags": ["a"], "albums": 1, "songs": 1},
-                    {"seed": "punk", "tags": ["b"], "albums": 1, "songs": 1}]
+        clusters = [
+            {"seed": "other", "tags": ["other"], "albums": 1, "songs": 1},
+            {"seed": "Punk", "tags": ["a"], "albums": 1, "songs": 1},
+            {"seed": "punk", "tags": ["b"], "albums": 1, "songs": 1},
+        ]
         self.assertEqual(list(checkpoint.suggest_buckets(clusters)), ["other_genre", "punk", "punk_2"])
 
 
@@ -41,21 +52,32 @@ class ChooseTest(unittest.TestCase):
             checkpoint.choose_buckets(self.suggested, "nope")
 
     def test_no_terminal_and_no_select_exits(self):
-        with mock.patch.object(checkpoint, "interactive", return_value=False), mock.patch.object(checkpoint, "ask_checkbox") as ask, \
-                self.assertRaisesRegex(SystemExit, "--select"):
+        with (
+            mock.patch.object(checkpoint, "interactive", return_value=False),
+            mock.patch.object(checkpoint, "ask_checkbox") as ask,
+            self.assertRaisesRegex(SystemExit, "--select"),
+        ):
             checkpoint.choose_buckets(self.suggested, None)
         ask.assert_not_called()
 
     def test_prompt_choice_is_used(self):
-        with mock.patch.object(checkpoint, "interactive", return_value=True), mock.patch.object(checkpoint, "ask_checkbox", return_value=["stoner_rock"]) as ask, mock.patch.object(checkpoint, "ask_text", return_value=""):
+        with (
+            mock.patch.object(checkpoint, "interactive", return_value=True),
+            mock.patch.object(checkpoint, "ask_checkbox", return_value=["stoner_rock"]) as ask,
+            mock.patch.object(checkpoint, "ask_text", return_value=""),
+        ):
             chosen = checkpoint.choose_buckets(self.suggested, None)
         self.assertEqual(list(chosen), ["stoner_rock"])
         self.assertIn("4 albums, 9 songs", ask.call_args.args[1][0][0])
 
     def test_ctrl_c_and_empty_selection_exit(self):
         for answer in (None, []):
-            with mock.patch.object(checkpoint, "interactive", return_value=True), mock.patch.object(checkpoint, "ask_checkbox", return_value=answer), \
-                    mock.patch.object(checkpoint, "ask_text", return_value=""), self.assertRaisesRegex(SystemExit, "Nothing was sent to jev"):
+            with (
+                mock.patch.object(checkpoint, "interactive", return_value=True),
+                mock.patch.object(checkpoint, "ask_checkbox", return_value=answer),
+                mock.patch.object(checkpoint, "ask_text", return_value=""),
+                self.assertRaisesRegex(SystemExit, "Nothing was sent to jev"),
+            ):
                 checkpoint.choose_buckets(self.suggested, None)
 
     def test_no_suggestions_exits(self):
@@ -67,9 +89,11 @@ class ChooseTest(unittest.TestCase):
             path = os.path.join(tmp, "b.json")
             with open(path, "w") as f:
                 json.dump({"mine": {"description": "My bucket", "tags": ["x"]}}, f)
-            with mock.patch.object(checkpoint, "interactive", return_value=True), \
-                    mock.patch.object(checkpoint, "ask_checkbox", return_value=["stoner_rock", checkpoint.SKIP_VALUE]) as ask, \
-                    mock.patch.object(checkpoint, "ask_text", return_value=path) as text:
+            with (
+                mock.patch.object(checkpoint, "interactive", return_value=True),
+                mock.patch.object(checkpoint, "ask_checkbox", return_value=["stoner_rock", checkpoint.SKIP_VALUE]) as ask,
+                mock.patch.object(checkpoint, "ask_text", return_value=path) as text,
+            ):
                 chosen = checkpoint.choose_buckets(self.suggested, None)
         self.assertEqual(chosen, {"mine": {"description": "My bucket", "source": "custom"}})
         self.assertEqual(ask.call_args.args[1][-1], (checkpoint.SKIP_TITLE, checkpoint.SKIP_VALUE))
@@ -125,14 +149,22 @@ class CustomFileTest(unittest.TestCase):
         self.assertEqual(self.load('{"a": {"description": " d ", "tags": []}}'), {"a": {"description": "d"}})
 
     def test_errors(self):
-        cases = [("not json", "not valid JSON"), ("[]", "JSON object"), ('{"other": {"description": "d"}}', "reserved"),
-                 ('{"a": {"description": " "}}', "non-empty"), ('{"a": "x"}', "non-empty"), ('{"a": {"description": "d"}}', "collides")]
+        cases = [
+            ("not json", "not valid JSON"),
+            ("[]", "JSON object"),
+            ('{"other": {"description": "d"}}', "reserved"),
+            ('{"a": {"description": " "}}', "non-empty"),
+            ('{"a": "x"}', "non-empty"),
+            ('{"a": {"description": "d"}}', "collides"),
+        ]
         for content, message in cases:
             with self.subTest(content=content), self.assertRaisesRegex(SystemExit, message):
                 self.load(content, taken=["a"] if message == "collides" else ())
 
     def test_missing_file_prints_copy_hint(self):
-        with self.assertRaisesRegex(SystemExit, r"not found: nope.json\ncp?|not found: nope.json\nto customize: cp runs/x/recommended_buckets.json buckets.json"):
+        with self.assertRaisesRegex(
+            SystemExit, r"not found: nope.json\ncp?|not found: nope.json\nto customize: cp runs/x/recommended_buckets.json buckets.json"
+        ):
             checkpoint.load_custom("nope.json", set(), "runs/x")
 
 
@@ -147,7 +179,10 @@ class ConfirmSpendTest(unittest.TestCase):
         return out.getvalue()
 
     def test_counts_uncached_albums_and_shows_sample_before_asking(self):
-        with mock.patch.object(checkpoint, "interactive", return_value=True), mock.patch.object(checkpoint, "ask_confirm", return_value=True) as ask:
+        with (
+            mock.patch.object(checkpoint, "interactive", return_value=True),
+            mock.patch.object(checkpoint, "ask_confirm", return_value=True) as ask,
+        ):
             out = self.run_confirm(self.jev(cached={"a"}), ["a", "b\nline2", "c"])
         self.assertIn("2 call(s) needed for 3 album(s) (1 cached), each asking 2 bucket question(s)", out)
         self.assertIn("sample input: b\n", out)
@@ -156,8 +191,11 @@ class ConfirmSpendTest(unittest.TestCase):
 
     def test_declined_or_cancelled_exits(self):
         for answer in (False, None):
-            with mock.patch.object(checkpoint, "interactive", return_value=True), mock.patch.object(checkpoint, "ask_confirm", return_value=answer), \
-                    self.assertRaisesRegex(SystemExit, "Nothing was sent to jev"):
+            with (
+                mock.patch.object(checkpoint, "interactive", return_value=True),
+                mock.patch.object(checkpoint, "ask_confirm", return_value=answer),
+                self.assertRaisesRegex(SystemExit, "Nothing was sent to jev"),
+            ):
                 self.run_confirm(self.jev(), ["a"])
 
     def test_no_terminal_needs_yes(self):
