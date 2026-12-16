@@ -22,6 +22,7 @@ All paths are relative to the repo root, which is also where commands must be ru
 | Buckets | `runs/<ts>/recommended_buckets.json`, `runs/<ts>/selected_buckets.json`, `buckets.json` | recommended = all suggestions, written every run incl. dry runs; selected = what was scored, each with `source` (`recommended`/`custom`); `buckets.json` at the repo root is the suggested home for a user-owned custom file (`{key: {"description"}}`, loaded via the prompt or `--buckets`), never written by code, do not edit |
 | Playlist input | `spotlistr-exported-playlist.csv` | local, gitignored |
 | Secrets | `.env` | `LASTFM_API_KEY`, `TYPESAFE_API_KEY` |
+| CI | `.github/workflows/ci.yml` | on PRs and pushes to `main`: `poetry check --lock`, ruff, and the offline unittest suite on Python 3.10 and 3.15; no secrets |
 
 `*.json`, `*.csv`, `runs/`, `.env` are gitignored, so none of the above data files show up in `git status`.
 
