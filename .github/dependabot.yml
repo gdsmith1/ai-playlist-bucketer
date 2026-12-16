@@ -5,6 +5,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      # Only propose versions that have been public for a week. Security updates are never delayed.
+      default-days: 7
     commit-message:
       prefix: ci
     groups:
@@ -16,6 +19,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      # Only propose versions that have been public for a week. Security updates are never delayed.
+      default-days: 7
     commit-message:
       prefix: build
     groups:
