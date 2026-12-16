@@ -30,11 +30,17 @@ jobs:
       - run: poetry run ruff format --check . --exclude .claude
 
   test:
+    # Job names stay "test (oldest)" / "test (newest)" when the Python versions are bumped, because the main ruleset requires them by name.
+    name: test (${{ matrix.label }})
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11.18", "3.15.3"]
+        include:
+          - label: oldest
+            python-version: "3.11.18"
+          - label: newest
+            python-version: "3.15.3"
     steps:
       - uses: actions/checkout@v7.0.1
         with:
