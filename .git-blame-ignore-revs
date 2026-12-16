@@ -1,0 +1,5 @@
+# Formatting-only commits, skipped by `git blame` (GitHub reads this automatically;
+# locally: git config blame.ignoreRevsFile .git-blame-ignore-revs)
+
+# style: apply ruff format to the whole repo
+0ece7967a623519284269246209fd894aeefc811
