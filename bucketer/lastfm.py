@@ -21,6 +21,9 @@ LASTFM_MIN_INTERVAL = 0.25  # <= 4 req/s
 RATE_LIMIT_ERROR = 29
 NOT_FOUND_ERROR = 6
 MAX_RATE_LIMIT_RETRIES = 4
+# The key itself is refused, so every later call would fail the same way. Since 2026-12-01 all
+# read methods return 33 unless the key's owner has Last.fm Pro.
+KEY_REJECTED_ERRORS = {10: "invalid API key", 26: "API key suspended", 33: "Last.fm Pro required"}
 
 HTTP_TIMEOUT = 20
 # Transport-level retries (429/5xx/connection errors, Retry-After honored) are urllib3's job.
@@ -116,6 +119,12 @@ class LastfmClient:
                 code = data["error"]
                 if code == NOT_FOUND_ERROR:
                     return NOT_FOUND, None
+                if code in KEY_REJECTED_ERRORS:
+                    self.cache.flush()
+                    raise SystemExit(
+                        f"Last.fm rejected LASTFM_API_KEY (error {code}, {KEY_REJECTED_ERRORS[code]}): {data.get('message', '')}\n"
+                        "Run stopped; lookups that succeeded so far are kept in lastfm_cache.json."
+                    )
                 if code == RATE_LIMIT_ERROR and attempt < MAX_RATE_LIMIT_RETRIES:
                     self._sleep(backoff)
                     backoff = min(backoff * 2, 30.0)

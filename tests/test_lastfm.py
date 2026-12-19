@@ -173,12 +173,41 @@ class LastfmTest(Base):
         self.assertEqual(self.methods().count("album.getTopTags"), 1)
 
     def test_error_not_cached(self):
-        self.script(lambda p: (200, {"error": 10, "message": "bad key"}))
+        self.script(lambda p: (200, {"error": 16, "message": "temporary error"}))
         e = self.p.fetch("Band", "Alb")
         self.assertEqual((e.album_tags, e.artist_tags), (None, None))
         self.assertEqual(self.p.stats["errors"], 2)
         self.assertEqual(self.p.cache.section("artist"), {})
         self.assertEqual(self.p.cache.section("album"), {})
+
+    def test_rejected_key_stops_on_first_call(self):
+        for code in (10, 26, 33):
+            with self.subTest(code=code):
+                self.calls.clear()
+                self.script(lambda p, code=code: (403, {"error": code, "message": "Pro Required - subscribe"}))
+                with self.assertRaises(SystemExit) as ctx:
+                    self.p.fetch("Band", "Alb")
+                self.assertEqual(len(self.calls), 1)
+                self.assertIn(f"error {code}", str(ctx.exception))
+                self.assertIn("Pro Required - subscribe", str(ctx.exception))
+                self.assertEqual(self.p.cache.section("album"), {})
+
+    def test_rejected_key_flushes_earlier_lookups(self):
+        state = {"rejected": False}
+
+        def fn(p):
+            if state["rejected"]:
+                return 403, {"error": 33, "message": "Pro Required"}
+            return 200, info_resp() if p["method"] == "artist.getInfo" else tags_resp(("rock", 100))
+
+        self.script(fn)
+        self.p.fetch("Band", "Alb")
+        state["rejected"] = True
+        with self.assertRaises(SystemExit):
+            self.p.fetch("Other", "Record")
+        reloaded = LastfmClient(cache_dir=self.tmp.name)
+        self.assertIn("band|alb", reloaded.cache.section("album"))
+        self.assertIn("band", reloaded.cache.section("artist"))
 
     def test_rate_limit_backoff_then_success(self):
         state = {"n": 0}

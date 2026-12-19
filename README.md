@@ -9,6 +9,7 @@ Sorts a playlist CSV into genre buckets. Each **album** is described to `jev` on
    TYPESAFE_API_KEY=your-jev-key      # not needed with --dry-run
    LASTFM_API_KEY=your-lastfm-key     # a PAT from last.fm, required
    ```
+   Since 2026-12-01 Last.fm only answers the read methods used here (tags, album and artist info, similar artists) when the key's owner has an active [Last.fm Pro](https://www.last.fm/pro) subscription. Without it every uncached lookup returns error 33, and the run stops at the first one with Last.fm's message (as it does for an invalid or suspended key, errors 10 and 26). Albums already in `lastfm_cache.json` keep working.
 2. **Song list CSV** — a [Spotlistr](https://www.spotlistr.com/) export. Rows are `Artist(s) Name , Track Name , Album Name , Release Date , Length , ISRC` (fields separated by ` , `).
 3. **Buckets** — before running your playlist against Jev, the list will be checked against data from Last.fm to suggest genre-scoped buckets for you.  You can choose any or all of them.  If you want to use your own buckets (which Jev is much more powerful at, you can write your own custom file to define them.  After reading the recommended ones, you can use `cp runs/<timestamp>/recommended_buckets.json buckets.json` to copy them into your own `buckets.json`, and edit them as you see fit, or you can create a new bucket list however you want.  *You cannot name a bucket `other`, it will collide with the fallback bucket for albums that don't fit in the others.*
 
