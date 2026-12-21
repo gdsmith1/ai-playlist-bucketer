@@ -24,9 +24,9 @@ JEV_USD_PER_MTOK_INPUT = 0.042
 
 # Input tokens per character of `format_for_jev` text (the album `state`, paid once per call).
 # Source: none yet. typesafe documents no tokenizer or token-count endpoint (https://docs.typesafe.ai/api/system-one only
-# reports `usage.input_tokens` after the call) and no cached entry records tokens yet (#17 adds `input_tokens`).
-# Conservative start: 0.5, twice the usual ~4 characters per token for English text, so predictions err high.
-# Replace with sum(input_tokens) / sum(characters) from real cache entries once they exist. checked: 2026-12-21
+# reports `usage.input_tokens` after the call). Conservative start: 0.5, twice the usual ~4 characters per token for
+# English text, so predictions err high. Replace with sum(input_tokens) / sum(characters) once jev_cache.json holds
+# entries with `input_tokens`. checked: 2026-12-21
 JEV_TOKENS_PER_CHAR_TEXT = 0.5
 
 # Input tokens per character of each bucket question (key, instructions and levels; paid once per question per call).
@@ -75,10 +75,7 @@ def question_chars(key: str, bucket: dict) -> int:
 def predict_jev_tokens(texts: Iterable[str], buckets: dict) -> int:
     """Predicted input tokens for one jev call per text, each asking every bucket ("other" is never sent)."""
     per_call_questions = sum(question_chars(key, b) for key, b in buckets.items() if key != FALLBACK_BUCKET) * JEV_TOKENS_PER_CHAR_QUESTION
-    total = 0.0
-    for text in texts:
-        total += len(text) * JEV_TOKENS_PER_CHAR_TEXT + per_call_questions
-    return math.ceil(total)
+    return math.ceil(sum(len(text) * JEV_TOKENS_PER_CHAR_TEXT + per_call_questions for text in texts))
 
 
 def predict_jev_cost(texts: Iterable[str], buckets: dict) -> float:

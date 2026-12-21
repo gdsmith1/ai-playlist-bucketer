@@ -105,9 +105,10 @@ class JevClient:
         self.usage["output_tokens"] += response.usage.output_tokens or 0
         self.usage["call_count"] += 1
 
-        # input_tokens is the real cost of this call, kept for checking token estimates; None when
-        # jev did not report it. Older entries lack the field and are still valid hits.
-        entry = {"label": label, "scores": scores, "confidence": confidence, "fingerprint": self.fingerprint}
-        self.cache.set(cache_key, {**entry, "input_tokens": input_tokens})
+        # input_tokens is None when jev did not report usage; entries written before it was stored lack it and still hit.
+        self.cache.set(
+            cache_key,
+            {"label": label, "scores": scores, "confidence": confidence, "fingerprint": self.fingerprint, "input_tokens": input_tokens},
+        )
         self.cache.flush()
         return scores
