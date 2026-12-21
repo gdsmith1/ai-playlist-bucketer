@@ -51,13 +51,14 @@ import math
 import os
 import re
 
+from .ci_ttl import read_lines, read_objects
+
 # Caps of a dry run. The workflow passes the same numbers to the CLI as --max-lastfm-calls and
 # --max-minutes; tests/test_ci_request.py checks that they match.
 MAX_LASTFM_CALLS = 8000
 MAX_MINUTES = 240
 MAX_DASHBOARDS = 10
 
-DRY_RUN_REF = re.compile(r"refs/heads/request/[1-9][0-9]*")  # request/<n>; request/<n>-run<k> are real runs
 # Every branch publish.yml creates (the names deploy-pages.yml serves and ci_ttl.BRANCH deletes).
 REQUEST_REF = re.compile(r"refs/heads/request/([1-9][0-9]{0,8})(?:-run([1-9][0-9]{0,2}))?")
 
@@ -168,7 +169,7 @@ def write_output(name: str, value: str) -> None:
 
 def live_dashboards(refs: list[str]) -> int:
     """How many dry-run dashboards are live: `refs/heads/request/<n>` refs (real-run branches don't count)."""
-    return sum(1 for ref in refs if DRY_RUN_REF.fullmatch(ref.strip()))
+    return sum(1 for _, k in request_branches(refs) if k == 0)
 
 
 def decide(plan: dict, dashboards: int) -> tuple[bool, str]:
@@ -340,16 +341,6 @@ def comment_command(args: argparse.Namespace) -> None:
         f.write(render_comment(args.issue, args.site_url, recommended, summary))
 
 
-def read_lines(path: str) -> list[str]:
-    with open(path) as f:
-        return f.read().splitlines()
-
-
-def read_jsonl(path: str) -> list[dict]:
-    with open(path) as f:
-        return [json.loads(line) for line in f if line.strip()]
-
-
 def decision(accepted: bool, message: str, path: str, **outputs: object) -> None:
     """Write the comment (when there is one) and the outputs: `accepted`, then `outputs` only when accepted."""
     if message:
@@ -363,7 +354,7 @@ def decision(accepted: bool, message: str, path: str, **outputs: object) -> None
 
 def run_limits_command(args: argparse.Namespace) -> None:
     refs = read_lines(args.refs)
-    issues = requester_issues(read_jsonl(args.issues), args.author)
+    issues = requester_issues(read_objects(args.issues), args.author)
     accepted, message, index = decide_limits(refs, issues, args.issue, args.state)
     decision(accepted, message, args.message, **{"run-index": index})
     print(f"{'accepted' if accepted else 'rejected'}: {len(request_branches(refs))} request branches, next run index {index}")
@@ -372,7 +363,7 @@ def run_limits_command(args: argparse.Namespace) -> None:
 def run_source_command(args: argparse.Namespace) -> None:
     with open(args.commit, encoding="utf-8") as f:
         run_id = dry_run_id(f.read(), args.run_url)
-    kept = playlist_kept(read_jsonl(args.artifacts), run_id)
+    kept = playlist_kept(read_objects(args.artifacts), run_id)
     decision(kept, "" if kept else PLAYLIST_EXPIRED, args.message, **{"run-id": run_id})
     print(f"dry run {run_id}: playlist {'kept' if kept else 'expired'}")
 
