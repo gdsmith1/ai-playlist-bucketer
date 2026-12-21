@@ -88,11 +88,15 @@ def interactive() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def write_recommended(run_dir: str, suggested: dict[str, dict]) -> str:
-    path = os.path.join(run_dir, RECOMMENDED_PATH)
+def write_run_json(run_dir: str, name: str, data: dict) -> str:
+    path = os.path.join(run_dir, name)
     with open(path, "w") as f:
-        json.dump(suggested, f, indent=2)
+        json.dump(data, f, indent=2)
     return path
+
+
+def write_recommended(run_dir: str, suggested: dict[str, dict]) -> str:
+    return write_run_json(run_dir, RECOMMENDED_PATH, suggested)
 
 
 def copy_hint(run_dir: str) -> str:
@@ -163,10 +167,7 @@ def choose_buckets(
 
 
 def write_selected(run_dir: str, selected: dict[str, dict]) -> str:
-    path = os.path.join(run_dir, SELECTED_PATH)
-    with open(path, "w") as f:
-        json.dump(selected, f, indent=2)
-    return path
+    return write_run_json(run_dir, SELECTED_PATH, selected)
 
 
 def format_plan(plan: dict) -> str:

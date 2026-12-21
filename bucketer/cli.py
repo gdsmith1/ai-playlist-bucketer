@@ -1,12 +1,20 @@
 import argparse
-import json
 import os
 import time
 from datetime import datetime
 
 from dotenv import load_dotenv
 
-from .checkpoint import choose_buckets, confirm_spend, copy_hint, format_plan, suggest_buckets, write_recommended, write_selected
+from .checkpoint import (
+    choose_buckets,
+    confirm_spend,
+    copy_hint,
+    format_plan,
+    suggest_buckets,
+    write_recommended,
+    write_run_json,
+    write_selected,
+)
 from .dashboard import analyze, song_dicts, write_dashboard
 from .demo import build_demo
 from .estimates import LASTFM_MAX_TAGS_PER_RUN, pending_texts, predict_lastfm_calls, predict_plan
@@ -99,13 +107,6 @@ def predict_lastfm(lastfm: LastfmClient, similar: bool, dashboard: bool) -> int:
     )
 
 
-def write_plan(run_dir: str, plan: dict) -> str:
-    path = os.path.join(run_dir, PLAN_PATH)
-    with open(path, "w") as f:
-        json.dump(plan, f, indent=2)
-    return path
-
-
 def main(argv=None) -> None:
     load_dotenv()
     args = parse_args(argv)
@@ -164,7 +165,7 @@ def main(argv=None) -> None:
         pending = pending_texts(known, cached_checker(buckets, args.jev_cache, args.refresh_jev)) if buckets else []
         lastfm_calls = predict_lastfm(lastfm, args.similar, not args.no_dashboard)
         plan = predict_plan(len(groups), pending, buckets, unfetched=fetched.count(False), lastfm_calls=lastfm_calls)
-        print(f"plan: {write_plan(run_dir, plan)}")
+        print(f"plan: {write_run_json(run_dir, PLAN_PATH, plan)}")
         print(f"jev: {plan['pending']} call(s) for {plan['albums']} album(s), Last.fm: {plan['lastfm_calls']} call(s); {format_plan(plan)}")
     elif not args.dry_run:
         buckets = choose_buckets(suggested, args.select, args.buckets, run_dir)
