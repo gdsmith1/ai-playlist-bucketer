@@ -1,0 +1,92 @@
+name: Deploy Pages
+
+# Reusable: redeploys the whole GitHub Pages site from every live request branch. Called by the request workflows after
+# publish, and by the daily TTL job after it deletes branches.
+#
+# An Actions deploy replaces the whole site, so every deploy includes every live branch: each `request/*` branch is
+# checked out into a folder of the same name, so `request/<n>` (see publish.yml for the branch layout) is served at
+# https://<owner>.github.io/<repo>/request/<n>/dashboard.html.
+#
+# The calling job must grant `permissions: contents: read, pages: write, id-token: write`.
+# No inputs and no secrets; nothing from the branches is executed, only archived and uploaded.
+
+on:
+  workflow_call:
+    outputs:
+      page-url:
+        description: The site's base URL.
+        value: ${{ jobs.deploy.outputs.page-url }}
+
+permissions: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      queue: max
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page-url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Assemble site from live request branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE: ${{ runner.temp }}/site
+        run: |
+          set -euo pipefail
+          repo="$RUNNER_TEMP/repo"
+          git init -q --bare "$repo"
+          cd "$repo"
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git config "http.${GITHUB_SERVER_URL}/.extraheader" "AUTHORIZATION: basic ${auth}"
+
+          mkdir -p "$SITE"
+          # Root page, so the site is never empty (the daily TTL job may delete the last branch).
+          printf '<!doctype html><meta charset="utf-8"><title>jev-playlist-bucketer</title><p>Request dashboards are at request/&lt;n&gt;/dashboard.html. See <a href="%s">the repository</a>.</p>\n' \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" > "$SITE/index.html"
+
+          count=0
+          while read -r _ ref; do
+            name=${ref#refs/heads/}
+            # Only names publish.yml creates; anything else (e.g. a ruleset probe branch) is not served.
+            if [[ ! "$name" =~ ^request/[1-9][0-9]*(-run[1-9][0-9]*)?$ ]]; then
+              echo "::warning::skipping ${name}: not a request branch name"
+              continue
+            fi
+            git fetch -q --no-tags --depth=1 origin "refs/heads/${name}"
+            mkdir -p "$SITE/$name"
+            git archive FETCH_HEAD | tar -x -C "$SITE/$name"
+            count=$((count + 1))
+            echo "- ${name}" >> "$GITHUB_STEP_SUMMARY"
+          done < <(git ls-remote --heads origin 'refs/heads/request/*')
+          echo "Deploying ${count} request branches" >> "$GITHUB_STEP_SUMMARY"
+
+          # upload-pages-artifact dereferences symlinks, so a symlink must never reach it.
+          bad=$(find "$SITE" -mindepth 1 ! -type f ! -type d)
+          [ -z "$bad" ] || { echo "::error::site has entries that are not regular files"; echo "$bad"; exit 1; }
+          # Pages limit: published sites may be no larger than 1 GB.
+          size=$(du -sb "$SITE" | cut -f1)
+          echo "Site size: ${size} bytes" >> "$GITHUB_STEP_SUMMARY"
+          [ "$size" -le 1000000000 ] || { echo "::error::site is ${size} bytes, over the 1 GB Pages limit"; exit 1; }
+
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+          # Unique per attempt, so a re-run never finds an earlier attempt's artifact under the same name.
+          name: github-pages-${{ github.run_attempt }}
+
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+          # Pages deploy timeout is 10 minutes (the action's default, stated so it isn't raised by accident).
+          timeout: 600000

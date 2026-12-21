@@ -1,0 +1,162 @@
+name: Publish
+
+# Reusable: commits a run folder to its request branch. Called by the request workflows (dry-run flow, Run-command flow)
+# after the job that ran the bucketer, in the same workflow run.
+#
+# Callers upload, in the same workflow run before calling this:
+#   - artifact "run-folder": the contents of the CLI's --run-dir (dashboard.html at its top level);
+#   - for a real run only, artifact "jev-cache": a single jev_cache.json.
+# The calling job must grant `permissions: contents: write`.
+#
+# Branch layout: each branch's tree is exactly one run folder at the branch root (plus jev_cache.json on real-run
+# branches), so the deploy workflow can serve `request/<n>/dashboard.html` by checking each branch out into a folder of
+# the same name.
+#   - Dry run (run-index 0): `request/<n>`, an orphan branch. Its first commit has no parent.
+#   - Real run (run-index k >= 1): `request/<n>-run<k>`, whose first commit has the tip of `request/<n>` (the dry-run
+#     commit) as its parent and replaces the tree with the real run's folder plus jev_cache.json.
+#   - If the target branch already exists (a re-run), the new commit goes on top of its tip. Never force-pushes.
+#
+# Security: no secrets, never reads issue text, never runs the bucketer. The only inputs are integers, validated below,
+# and the only refs pushed are built from them. The branch ruleset lets the workflow token write only `request/*`.
+# No Last.fm cache is ever committed (Last.fm terms): that cache lives in the Actions cache, and any file in the
+# artifacts that looks like one fails the job.
+
+on:
+  workflow_call:
+    inputs:
+      issue-number:
+        description: Request issue number.
+        type: number
+        required: true
+      run-index:
+        description: 0 for the dry run (request/<n>), k >= 1 for real run k (request/<n>-run<k>).
+        type: number
+        required: false
+        default: 0
+    outputs:
+      branch:
+        description: The branch that was pushed, e.g. request/12 or request/12-run1.
+        value: ${{ jobs.publish.outputs.branch }}
+      commit:
+        description: The commit that was pushed.
+        value: ${{ jobs.publish.outputs.commit }}
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: publish
+      queue: max
+    outputs:
+      branch: ${{ steps.push.outputs.branch }}
+      commit: ${{ steps.push.outputs.commit }}
+    steps:
+      - name: Validate inputs
+        id: refs
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number }}
+          RUN_INDEX: ${{ inputs.run-index }}
+        run: |
+          set -euo pipefail
+          [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "::error::invalid issue number"; exit 1; }
+          [[ "$RUN_INDEX" =~ ^(0|[1-9][0-9]{0,2})$ ]] || { echo "::error::invalid run index"; exit 1; }
+          if [ "$RUN_INDEX" = 0 ]; then
+            echo "target=request/${ISSUE_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "real=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "target=request/${ISSUE_NUMBER}-run${RUN_INDEX}" >> "$GITHUB_OUTPUT"
+            echo "real=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "dry=request/${ISSUE_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: run-folder
+          path: ${{ runner.temp }}/run-folder
+
+      - if: steps.refs.outputs.real == 'true'
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: jev-cache
+          path: ${{ runner.temp }}/jev-cache
+
+      - name: Check artifact contents
+        env:
+          RUN_FOLDER: ${{ runner.temp }}/run-folder
+          JEV_DIR: ${{ runner.temp }}/jev-cache
+          REAL: ${{ steps.refs.outputs.real }}
+        run: |
+          set -euo pipefail
+          [ -f "$RUN_FOLDER/dashboard.html" ] || { echo "::error::run folder has no dashboard.html"; exit 1; }
+          # Only regular files and directories: a symlink would be dereferenced into the Pages site.
+          bad=$(find "$RUN_FOLDER" -mindepth 1 ! -type f ! -type d)
+          [ -z "$bad" ] || { echo "::error::run folder has entries that are not regular files"; echo "$bad"; exit 1; }
+          bad=$(find "$RUN_FOLDER" -mindepth 1 -name '.*')
+          [ -z "$bad" ] || { echo "::error::run folder has hidden files"; echo "$bad"; exit 1; }
+          # Never commit a Last.fm cache (or any cache) from the run folder.
+          bad=$(find "$RUN_FOLDER" -iname '*lastfm*' -o -iname '*cache*.json')
+          [ -z "$bad" ] || { echo "::error::run folder has cache files"; echo "$bad"; exit 1; }
+          if [ "$REAL" = true ]; then
+            [ "$(find "$JEV_DIR" -mindepth 1 | wc -l)" -eq 1 ] && [ -f "$JEV_DIR/jev_cache.json" ] \
+              || { echo "::error::jev-cache artifact must be exactly one jev_cache.json"; exit 1; }
+            # Every key is a sha256 hex digest, so this is a jev score cache and not a Last.fm cache
+            # (whose top-level keys are album/artist/tag).
+            jq -e 'type == "object" and all(keys[]; test("^[0-9a-f]{64}$"))' "$JEV_DIR/jev_cache.json" > /dev/null \
+              || { echo "::error::jev_cache.json is not a jev score cache"; exit 1; }
+          fi
+
+      - name: Commit and push
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ steps.refs.outputs.target }}
+          DRY: ${{ steps.refs.outputs.dry }}
+          REAL: ${{ steps.refs.outputs.real }}
+          RUN_FOLDER: ${{ runner.temp }}/run-folder
+          JEV_DIR: ${{ runner.temp }}/jev-cache
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          repo="$RUNNER_TEMP/repo"
+          git init -q "$repo"
+          cd "$repo"
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git config "http.${GITHUB_SERVER_URL}/.extraheader" "AUTHORIZATION: basic ${auth}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Parent: the target's tip on a re-run, else the dry-run commit for a real run, else none (orphan).
+          parent=""
+          if [ -n "$(git ls-remote --heads origin "refs/heads/${TARGET}")" ]; then
+            git fetch -q --no-tags --depth=1 origin "refs/heads/${TARGET}"
+            parent=$(git rev-parse FETCH_HEAD)
+          elif [ "$REAL" = true ]; then
+            [ -n "$(git ls-remote --heads origin "refs/heads/${DRY}")" ] \
+              || { echo "::error::${DRY} does not exist, so there is no dry-run commit to fork from"; exit 1; }
+            git fetch -q --no-tags --depth=1 origin "refs/heads/${DRY}"
+            parent=$(git rev-parse FETCH_HEAD)
+          fi
+
+          # The new tree is exactly the run folder (plus jev_cache.json for a real run), built in an empty index.
+          cp -R "$RUN_FOLDER/." .
+          if [ "$REAL" = true ]; then
+            cp "$JEV_DIR/jev_cache.json" jev_cache.json
+            message="${TARGET}: real run"
+          else
+            message="${TARGET}: dry run"
+          fi
+          git add -A
+          tree=$(git write-tree)
+          commit=$(git commit-tree "$tree" ${parent:+-p "$parent"} -m "$message" -m "Workflow run: ${RUN_URL}")
+
+          # Fixed refspec built from the validated numbers; never forced.
+          git push -q origin "${commit}:refs/heads/${TARGET}"
+          echo "branch=${TARGET}" >> "$GITHUB_OUTPUT"
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+          echo "Pushed ${commit} to ${TARGET}" >> "$GITHUB_STEP_SUMMARY"
