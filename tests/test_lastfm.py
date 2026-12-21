@@ -261,13 +261,14 @@ class ThrottleTest(unittest.TestCase):
             sleeps.append(seconds)
             now[0] += seconds
 
-        throttle = Throttle(1.0, clock=lambda: now[0], sleep=sleep)
+        throttle = Throttle(lastfm.LASTFM_MIN_INTERVAL, clock=lambda: now[0], sleep=sleep)
         throttle.wait()  # first call never sleeps
-        now[0] += 0.25
+        now[0] += lastfm.LASTFM_MIN_INTERVAL / 2
         throttle.wait()
         now[0] += 5
         throttle.wait()  # already past the interval
-        self.assertEqual(sleeps, [0.75])
+        self.assertEqual(sleeps, [lastfm.LASTFM_MIN_INTERVAL / 2])
+        self.assertEqual(lastfm.LASTFM_MIN_INTERVAL, 0.5)
 
 
 class GetJsonTest(Base):

@@ -66,4 +66,4 @@ Other flags: `--demo` (synthetic dashboard, no CSV/Last.fm/jev), `--limit N` (fi
 - `other` is a built-in fallback bucket (`FALLBACK_BUCKET` in `bucketer/jev.py`), never sent to jev; a suggested bucket named `other` is renamed `other_genre`.
 - `--sample N --seed S` picks the same rows every time for a given playlist; use seed 7 to compare against earlier runs.
 - Tests: `poetry run python -m unittest discover tests` (offline). Add tests alongside new behavior.
-- Last.fm is throttled to about 4 requests/s (`LASTFM_MIN_INTERVAL` in `bucketer/lastfm.py`); don't parallelize calls.
+- Last.fm is throttled to about 2 requests/s (`LASTFM_MIN_INTERVAL` in `bucketer/lastfm.py`); don't parallelize calls.

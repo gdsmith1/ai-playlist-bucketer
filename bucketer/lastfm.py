@@ -17,7 +17,7 @@ from .names import artist_candidates, clean_album, is_unknown_album, primary_art
 from .tags import clean_tags
 
 LASTFM_URL = "https://ws.audioscrobbler.com/2.0/"
-LASTFM_MIN_INTERVAL = 0.25  # <= 4 req/s
+LASTFM_MIN_INTERVAL = 0.5  # <= 2 req/s (Last.fm terms: average at most 2 per second over 5 minutes)
 RATE_LIMIT_ERROR = 29
 NOT_FOUND_ERROR = 6
 MAX_RATE_LIMIT_RETRIES = 4
