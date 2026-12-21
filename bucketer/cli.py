@@ -1,11 +1,15 @@
 import argparse
+import math
 import os
 import time
+from collections.abc import Callable
 from datetime import datetime
 
 from dotenv import load_dotenv
 
 from .checkpoint import (
+    CAPS,
+    check_caps,
     choose_buckets,
     confirm_spend,
     copy_hint,
@@ -75,7 +79,29 @@ def parse_args(argv=None) -> argparse.Namespace:
         metavar="PATH",
         help="Write the run output to this folder instead of runs/<timestamp> (created if missing; must be empty if it exists)",
     )
+    caps = "Exit before any request if the prediction is over this (default: no cap; --yes never bypasses it)"
+    parser.add_argument("--max-lastfm-calls", type=cap(int), metavar="N", help=f"Most Last.fm calls. {caps}")
+    parser.add_argument("--max-jev-calls", type=cap(int), metavar="N", help=f"Most jev calls. {caps}")
+    parser.add_argument("--max-cost", type=cap(float), metavar="USD", help=f"Most predicted jev cost in US dollars. {caps}")
+    parser.add_argument("--max-minutes", type=cap(float), metavar="M", help=f"Most predicted minutes of Last.fm and jev calls. {caps}")
     return parser.parse_args(argv)
+
+
+def cap(kind: type) -> Callable[[str], float]:
+    """argparse type for a cap: a non-negative number (NaN would compare as never over, so it is refused)."""
+
+    def parse(text: str) -> float:
+        value = kind(text)
+        if math.isnan(value) or value < 0:
+            raise argparse.ArgumentTypeError(f"must be a non-negative number, got {text}")
+        return value
+
+    parse.__name__ = kind.__name__  # argparse names the type in its "invalid int value" message
+    return parse
+
+
+def cap_limits(args: argparse.Namespace) -> dict[str, float | None]:
+    return {flag: getattr(args, flag[2:].replace("-", "_")) for flag in CAPS}
 
 
 def check_run_dir(path: str | None) -> None:
@@ -107,6 +133,17 @@ def predict_lastfm(lastfm: LastfmClient, similar: bool, dashboard: bool) -> int:
     )
 
 
+def predict_fetch(args: argparse.Namespace, groups: list, lines: list[str]) -> int:
+    """Last.fm calls pass 1 is about to make, predicted the way plan mode does it: an offline client (cache only, no
+    requests, no writes) runs the same lookups, including the dashboard's tags, and records what it couldn't answer."""
+    offline = LastfmClient(cache_path=args.lastfm_cache, refresh=args.refresh_lastfm, offline=True)
+    pairs = [(g, offline.fetch(g.artist, g.album, similar=args.similar)) for g in groups]
+    if not args.no_dashboard:
+        for row in analyze(pairs, songs=song_dicts(lines, groups))["tags"]:  # the tags write_dashboard looks up
+            offline.tag_info(row["tag"])
+    return predict_lastfm(offline, args.similar, not args.no_dashboard)
+
+
 def main(argv=None) -> None:
     load_dotenv()
     args = parse_args(argv)
@@ -122,10 +159,19 @@ def main(argv=None) -> None:
     plan_mode = args.dry_run and (args.select is not None or args.buckets is not None)
     lastfm = LastfmClient(cache_path=args.lastfm_cache, refresh=args.refresh_lastfm, offline=plan_mode)
     header, lines = load_rows(args.csv_path, args.limit, args.sample, args.seed)
+    groups = group_rows(lines)
+    limits = cap_limits(args)
+
+    # Last.fm caps are checked against a prediction before the first Last.fm request. Plan mode sends no requests and
+    # checks every cap against its own plan at the end. Without these caps there is no prediction pass.
+    predicted_lastfm = 0
+    if not plan_mode and (limits["--max-lastfm-calls"] is not None or limits["--max-minutes"] is not None):
+        predicted_lastfm = predict_fetch(args, groups, lines)
+        lastfm_plan = predict_plan(len(groups), [], {}, lastfm_calls=predicted_lastfm)
+        print(f"Last.fm: {predicted_lastfm} call(s) predicted, about {lastfm_plan['predicted_minutes']:.1f} min")
+        check_caps(lastfm_plan, limits, "Nothing was sent to Last.fm or jev.")
 
     run_dir = make_run_dir(args.run_dir)
-
-    groups = group_rows(lines)
     started = time.monotonic()
 
     # Pass 1: fetch Last.fm for every album.
@@ -167,12 +213,16 @@ def main(argv=None) -> None:
         plan = predict_plan(len(groups), pending, buckets, unfetched=fetched.count(False), lastfm_calls=lastfm_calls)
         print(f"plan: {write_run_json(run_dir, PLAN_PATH, plan)}")
         print(f"jev: {plan['pending']} call(s) for {plan['albums']} album(s), Last.fm: {plan['lastfm_calls']} call(s); {format_plan(plan)}")
+        check_caps(plan, limits, "Plan mode sends nothing.")
     elif not args.dry_run:
         buckets = choose_buckets(suggested, args.select, args.buckets, run_dir)
         print(f"selected buckets: {write_selected(run_dir, buckets)}")
         jev = JevClient(buckets, cache_path=args.jev_cache, refresh=args.refresh_jev)
         pending = pending_texts(texts, jev.is_cached)
-        confirm_spend(predict_plan(len(texts), pending, buckets), pending, len(buckets), args.yes)
+        # The whole run's prediction, as plan mode makes it: the Last.fm calls predicted above (0 without a Last.fm cap) plus jev.
+        plan = predict_plan(len(texts), pending, buckets, lastfm_calls=predicted_lastfm)
+        check_caps(plan, limits, "Nothing was sent to jev.")
+        confirm_spend(plan, pending, len(buckets), args.yes)
 
     # Pass 2: score with jev.
     destinations: dict[int, list[str]] = {}  # song index -> bucket keys

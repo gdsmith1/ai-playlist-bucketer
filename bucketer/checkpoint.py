@@ -178,6 +178,24 @@ def format_plan(plan: dict) -> str:
     return text
 
 
+# Spend caps: flag -> (plan key it limits, unit), checked in this order. No flag means no cap.
+CAPS = {
+    "--max-lastfm-calls": ("lastfm_calls", "Last.fm call(s)"),
+    "--max-jev-calls": ("pending", "jev call(s)"),
+    "--max-cost": ("predicted_cost", "USD"),
+    "--max-minutes": ("predicted_minutes", "minute(s)"),
+}
+
+
+def check_caps(plan: dict, limits: dict[str, float | None], nothing_sent: str) -> None:
+    """Exit naming the first cap that `plan` (see estimates.predict_plan) is over. `limits` maps a CAPS flag to its
+    limit (None = no cap); a prediction equal to its limit passes. `--yes` has no say here: no cap is ever bypassed."""
+    for flag, (key, unit) in CAPS.items():
+        limit = limits.get(flag)
+        if limit is not None and plan[key] > limit:
+            raise SystemExit(f"{flag}: predicted {plan[key]} {unit}, over the limit of {limit}. {nothing_sent}")
+
+
 def confirm_spend(plan: dict, pending: list[str], bucket_count: int, yes: bool = False, sample: int = SAMPLE_TEXTS) -> None:
     """Show the prediction (jev calls for albums not already cached, cost, duration) and exit unless the user explicitly proceeds.
     `plan` comes from estimates.predict_plan; `pending` are the uncached texts, shown as samples."""
