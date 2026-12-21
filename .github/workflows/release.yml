@@ -22,12 +22,12 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - run: pipx install poetry==2.5.3
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
-          cache: poetry
-      - run: poetry install --no-interaction --only release
+      # Poetry from the hash-locked .github/tooling/poetry.txt (no pipx, no floating transitive deps).
+      - run: .github/tooling/install-poetry.sh
+      - run: poetry sync --no-interaction --only release
       - run: poetry run semantic-release version --no-commit --no-changelog
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
