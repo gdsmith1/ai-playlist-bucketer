@@ -100,10 +100,14 @@ class JevClient:
         scores = {key: answer.score for key, answer in response.scores.items()}
         confidence = {key: answer.confidence for key, answer in response.scores.items()}
 
-        self.usage["input_tokens"] += response.usage.input_tokens or 0
+        input_tokens = response.usage.input_tokens
+        self.usage["input_tokens"] += input_tokens or 0
         self.usage["output_tokens"] += response.usage.output_tokens or 0
         self.usage["call_count"] += 1
 
-        self.cache.set(cache_key, {"label": label, "scores": scores, "confidence": confidence, "fingerprint": self.fingerprint})
+        # input_tokens is the real cost of this call, kept for checking token estimates; None when
+        # jev did not report it. Older entries lack the field and are still valid hits.
+        entry = {"label": label, "scores": scores, "confidence": confidence, "fingerprint": self.fingerprint}
+        self.cache.set(cache_key, {**entry, "input_tokens": input_tokens})
         self.cache.flush()
         return scores

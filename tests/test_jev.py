@@ -39,8 +39,34 @@ class JevClientTest(unittest.TestCase):
         c2 = self.client()
         key = hashlib.sha256(f"{c2.fingerprint}\nAlbum: X by Y".encode()).hexdigest()
         self.assertEqual(
-            c2.cache.get(key), {"label": "y|x", "scores": {"punk": 1.7}, "confidence": {"punk": 0.9}, "fingerprint": c2.fingerprint}
+            c2.cache.get(key),
+            {"label": "y|x", "scores": {"punk": 1.7}, "confidence": {"punk": 0.9}, "fingerprint": c2.fingerprint, "input_tokens": 10},
         )
+
+    def test_new_entry_records_input_tokens_of_the_call(self):
+        self.sdk.system_one.return_value = sdk_response(input_tokens=321)
+        c = self.client()
+        c.score("t", "l")
+        self.assertEqual(c.cache.get(c._cache_key("t"))["input_tokens"], 321)
+
+    def test_unreported_input_tokens_are_stored_as_unknown(self):
+        self.sdk.system_one.return_value = sdk_response(input_tokens=None)
+        c = self.client()
+        c.score("t", "l")
+        self.assertIsNone(c.cache.get(c._cache_key("t"))["input_tokens"])
+
+    def test_entry_without_input_tokens_is_still_a_hit(self):
+        import json
+
+        c = self.client()
+        old = {"label": "l", "scores": {"punk": 0.5}, "confidence": {"punk": 1.0}, "fingerprint": c.fingerprint}
+        with open(self.path, "w") as f:
+            json.dump({c._cache_key("t"): old}, f)
+        fresh = self.client()
+        self.assertTrue(fresh.is_cached("t"))
+        self.assertEqual(fresh.score("t", "l"), {"punk": 0.5})
+        self.sdk.system_one.assert_not_called()
+        self.assertEqual(self.client().cache.get(c._cache_key("t")), old)  # not rewritten
 
     def test_request_sends_state_and_score_questions(self):
         self.client().score("t", "l")
