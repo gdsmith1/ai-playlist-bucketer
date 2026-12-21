@@ -17,6 +17,7 @@ from .names import artist_candidates, clean_album, is_unknown_album, primary_art
 from .tags import clean_tags
 
 LASTFM_URL = "https://ws.audioscrobbler.com/2.0/"
+LASTFM_CACHE_PATH = "lastfm_cache.json"
 LASTFM_MIN_INTERVAL = 0.5  # <= 2 req/s (Last.fm terms: average at most 2 per second over 5 minutes)
 RATE_LIMIT_ERROR = 29
 NOT_FOUND_ERROR = 6
@@ -81,11 +82,13 @@ def _dedupe(names: list[str | None]) -> list[str]:
 
 
 class LastfmClient:
-    def __init__(self, cache_dir: str = ".", sleep: Callable[[float], None] = time.sleep, refresh: bool = False) -> None:
+    def __init__(self, cache_path: str = LASTFM_CACHE_PATH, sleep: Callable[[float], None] = time.sleep, refresh: bool = False) -> None:
         self.api_key = os.environ.get("LASTFM_API_KEY")
         if not self.api_key:
             raise SystemExit("LASTFM_API_KEY is not set (add it to .env)")
-        self.cache = JsonCache(os.path.join(cache_dir, "lastfm_cache.json"), fresh=refresh)
+        if os.path.dirname(cache_path):
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+        self.cache = JsonCache(cache_path, fresh=refresh)
         for section in ("artist", "album", "tag"):
             self.cache.section(section)
         self.throttle = Throttle(LASTFM_MIN_INTERVAL)
@@ -123,7 +126,7 @@ class LastfmClient:
                     self.cache.flush()
                     raise SystemExit(
                         f"Last.fm rejected LASTFM_API_KEY (error {code}, {KEY_REJECTED_ERRORS[code]}): {data.get('message', '')}\n"
-                        "Run stopped; lookups that succeeded so far are kept in lastfm_cache.json."
+                        f"Run stopped; lookups that succeeded so far are kept in {self.cache.path}."
                     )
                 if code == RATE_LIMIT_ERROR and attempt < MAX_RATE_LIMIT_RETRIES:
                     self._sleep(backoff)

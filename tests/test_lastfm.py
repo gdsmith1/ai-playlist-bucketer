@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -28,11 +29,12 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        self.cache_path = os.path.join(self.tmp.name, "lastfm_cache.json")
         env = mock.patch.dict(os.environ, {"LASTFM_API_KEY": "k"})
         env.start()
         self.addCleanup(env.stop)
         self.sleeps = []
-        self.p = LastfmClient(cache_dir=self.tmp.name, sleep=self.sleeps.append)
+        self.p = LastfmClient(cache_path=self.cache_path, sleep=self.sleeps.append)
         self.p.throttle = mock.Mock()
         self.calls = []
 
@@ -127,7 +129,7 @@ class CoverTest(Base):
 class LastfmTest(Base):
     def test_missing_key(self):
         with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(SystemExit):
-            LastfmClient(cache_dir=self.tmp.name)
+            LastfmClient(cache_path=self.cache_path)
 
     def test_full_fetch_and_tag_cleanup(self):
         def fn(p):
@@ -205,7 +207,7 @@ class LastfmTest(Base):
         state["rejected"] = True
         with self.assertRaises(SystemExit):
             self.p.fetch("Other", "Record")
-        reloaded = LastfmClient(cache_dir=self.tmp.name)
+        reloaded = LastfmClient(cache_path=self.cache_path)
         self.assertIn("band|alb", reloaded.cache.section("album"))
         self.assertIn("band", reloaded.cache.section("artist"))
 
@@ -248,8 +250,26 @@ class LastfmTest(Base):
         self.script(lambda p: (200, info_resp() if p["method"] == "artist.getInfo" else tags_resp(("rock", 100))))
         self.p.fetch("Kyuss", "X")
         self.p.flush()
-        p2 = LastfmClient(cache_dir=self.tmp.name)
+        p2 = LastfmClient(cache_path=self.cache_path)
         self.assertIn("kyuss", p2.cache.section("artist"))
+
+    def test_default_cache_path_is_lastfm_cache_json_in_cwd(self):
+        cwd = os.getcwd()
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, cwd)
+        self.assertEqual(LastfmClient().cache.path, "lastfm_cache.json")
+
+    def test_cache_path_in_missing_folder_is_created_and_refresh_ignores_it(self):
+        path = os.path.join(self.tmp.name, "cache", "lastfm.json")
+        p = LastfmClient(cache_path=path)
+        p.cache.section("artist")["kyuss"] = {"tags": [], "extras": {}}
+        p.flush()
+        self.assertIn("kyuss", LastfmClient(cache_path=path).cache.section("artist"))
+        fresh = LastfmClient(cache_path=path, refresh=True)
+        self.assertEqual(fresh.cache.section("artist"), {})
+        fresh.flush()
+        with open(path) as f:
+            self.assertNotIn("kyuss", json.load(f)["artist"])
 
 
 class ThrottleTest(unittest.TestCase):

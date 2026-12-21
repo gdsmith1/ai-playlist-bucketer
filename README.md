@@ -42,6 +42,8 @@ Options:
 - `--select all|none|a,b,c` — score with these recommended buckets instead of showing the checklist (`none` = no recommended buckets)
 - `--buckets PATH` — custom bucket file (path relative to the repo root), added to `--select`; skips the file prompt. Without a terminal, `--select` or `--buckets` is required
 - `--jev-cache PATH` — `jev` score cache file (default `jev_cache.json`)
+- `--lastfm-cache PATH` — Last.fm cache file (default `lastfm_cache.json`; missing folders are created)
+- `--run-dir PATH` — write the run output to this folder instead of `runs/<timestamp>` (also with `--demo`); it is created if missing and must be empty if it already exists
 - `--no-dashboard` — skip writing the genre dashboard
 - `--similar` — also fetch up to 30 similar artists per artist (one extra Last.fm call per uncached artist, cached afterwards) for the dashboard's "Similar to your outliers" section; without it the section uses whatever is already cached
 - `--refresh-lastfm` — ignore the Last.fm cache and overwrite it with fresh lookups

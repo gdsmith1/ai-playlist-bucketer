@@ -10,7 +10,7 @@ from .dashboard import analyze, song_dicts, write_dashboard
 from .demo import build_demo
 from .formatting import coverage_stats, format_for_jev, format_run_stats
 from .jev import FALLBACK_BUCKET, JevClient
-from .lastfm import LastfmClient
+from .lastfm import LASTFM_CACHE_PATH, LastfmClient
 from .pipeline import assign_to_buckets, group_rows, load_rows, matching_buckets, write_buckets
 
 JEV_CACHE_PATH = "jev_cache.json"
@@ -51,26 +51,46 @@ def parse_args(argv=None) -> argparse.Namespace:
         "--demo", action="store_true", help="Build the dashboard from synthetic data and exit: no CSV, Last.fm or jev, for fast UI work"
     )
     parser.add_argument("--jev-cache", default=JEV_CACHE_PATH, help="Path to the jev score cache JSON")
+    parser.add_argument(
+        "--lastfm-cache", metavar="PATH", default=LASTFM_CACHE_PATH, help="Path to the Last.fm cache JSON (missing folders are created)"
+    )
+    parser.add_argument(
+        "--run-dir",
+        metavar="PATH",
+        help="Write the run output to this folder instead of runs/<timestamp> (created if missing; must be empty if it exists)",
+    )
     return parser.parse_args(argv)
+
+
+def check_run_dir(path: str | None) -> None:
+    """--run-dir must not exist yet or be an empty folder, so a run never mixes its files with another's."""
+    if path is not None and os.path.exists(path) and (not os.path.isdir(path) or os.listdir(path)):
+        raise SystemExit(f"--run-dir {path} already exists and is not an empty folder")
+
+
+def make_run_dir(path: str | None, suffix: str = "") -> str:
+    """Create and return the run folder: `path` (already checked by check_run_dir) if given, else runs/<timestamp><suffix>."""
+    if path is None:
+        path = os.path.join("runs", datetime.now().strftime("%Y%m%d-%H%M%S") + suffix)
+    os.makedirs(path, exist_ok=True)
+    return path
 
 
 def main(argv=None) -> None:
     load_dotenv()
     args = parse_args(argv)
+    check_run_dir(args.run_dir)  # fail before any Last.fm work
 
     if args.demo:
-        run_dir = os.path.join("runs", datetime.now().strftime("%Y%m%d-%H%M%S") + "-demo")
-        os.makedirs(run_dir, exist_ok=True)
-        print(f"dashboard: {build_demo(run_dir)}")
+        print(f"dashboard: {build_demo(make_run_dir(args.run_dir, '-demo'))}")
         return
     if not args.csv_path:
         raise SystemExit("csv_path is required unless --demo is given")
 
-    lastfm = LastfmClient(refresh=args.refresh_lastfm)
+    lastfm = LastfmClient(cache_path=args.lastfm_cache, refresh=args.refresh_lastfm)
     header, lines = load_rows(args.csv_path, args.limit, args.sample, args.seed)
 
-    run_dir = os.path.join("runs", datetime.now().strftime("%Y%m%d-%H%M%S"))
-    os.makedirs(run_dir, exist_ok=True)
+    run_dir = make_run_dir(args.run_dir)
 
     groups = group_rows(lines)
     started = time.monotonic()
