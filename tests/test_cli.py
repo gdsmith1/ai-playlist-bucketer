@@ -49,11 +49,13 @@ class EndToEndTest(unittest.TestCase):
         fake_jev.score.side_effect = lambda text, label: (scores or {})[label]
         with (
             mock.patch.object(cli, "load_dotenv"),
-            mock.patch.object(cli, "LastfmClient", return_value=fake_lastfm),
+            mock.patch.object(cli, "LastfmClient", return_value=fake_lastfm) as self.lastfm_cls,
             mock.patch.object(cli, "JevClient", return_value=fake_jev) as self.jev_cls,
             contextlib.redirect_stdout(io.StringIO()),
         ):
             cli.main(["p.csv", *extra])
+        if "--run-dir" in extra:
+            return fake_jev, extra[extra.index("--run-dir") + 1]
         return fake_jev, os.path.join("runs", os.listdir("runs")[0])
 
     def read(self, run_dir, name):
@@ -146,6 +148,48 @@ class EndToEndTest(unittest.TestCase):
         with mock.patch("bucketer.checkpoint.interactive", return_value=False), self.assertRaises(SystemExit):
             self.run_main(select=None)
         self.jev_cls.assert_not_called()
+
+    def test_defaults_lastfm_cache_in_cwd_and_timestamped_run_folder(self):
+        _, run_dir = self.run_main("--dry-run")
+        self.assertEqual(self.lastfm_cls.call_args.kwargs, {"cache_path": "lastfm_cache.json", "refresh": False})
+        self.assertRegex(run_dir, r"^runs[/\\]\d{8}-\d{6}$")
+
+    def test_run_dir_and_lastfm_cache_flags(self):
+        _, run_dir = self.run_main("--dry-run", "--run-dir", "out", "--lastfm-cache", "cache/lastfm.json", "--refresh-lastfm")
+        self.assertEqual(run_dir, "out")
+        self.assertEqual(sorted(os.listdir("out")), ["dashboard.html", "recommended_buckets.json"])
+        self.assertFalse(os.path.exists("runs"))
+        self.assertEqual(self.lastfm_cls.call_args.kwargs, {"cache_path": "cache/lastfm.json", "refresh": True})
+
+    def test_run_dir_may_be_an_existing_empty_folder(self):
+        _, run_dir = self.run_main("--dry-run", "--no-dashboard", "--run-dir", "out", prep=lambda: os.mkdir("out"))
+        self.assertEqual(os.listdir(run_dir), ["recommended_buckets.json"])
+
+    def test_run_dir_not_empty_fails_before_lastfm(self):
+        def prep():
+            os.mkdir("out")
+            open(os.path.join("out", "old.csv"), "w").close()
+
+        with self.assertRaisesRegex(SystemExit, "out"):
+            self.run_main("--dry-run", "--run-dir", "out", prep=prep)
+        self.lastfm_cls.assert_not_called()
+        self.assertEqual(os.listdir("out"), ["old.csv"])
+
+    def test_run_dir_that_is_a_file_fails(self):
+        with self.assertRaisesRegex(SystemExit, "not an empty folder"):
+            self.run_main("--dry-run", "--run-dir", "p.csv")
+
+
+class DemoRunDirTest(unittest.TestCase):
+    def test_demo_writes_to_run_dir(self):
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chdir(tmp)
+            self.addCleanup(os.chdir, cwd)
+            with contextlib.redirect_stdout(io.StringIO()):
+                cli.main(["--demo", "--run-dir", "out/demo"])
+            self.assertEqual(os.listdir("out/demo"), ["dashboard.html"])
+            self.assertFalse(os.path.exists("runs"))
 
 
 if __name__ == "__main__":
