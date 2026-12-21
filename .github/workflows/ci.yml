@@ -19,12 +19,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - run: pipx install poetry==2.5.3
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
-          cache: poetry
-      - run: poetry install --no-interaction
+      - run: .github/tooling/install-poetry.sh
+      - run: poetry sync --no-interaction
       - run: poetry check --lock
       - run: poetry run ruff check . --exclude .claude
       - run: poetry run ruff format --check . --exclude .claude
@@ -45,12 +44,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - run: pipx install poetry==2.5.3
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-          cache: poetry
-      - run: poetry install --no-interaction
+      - run: .github/tooling/install-poetry.sh
+      - run: poetry sync --no-interaction
       # Offline: Last.fm and the jev SDK are mocked, no secrets needed.
       - run: poetry run python -m unittest discover tests -v
 
@@ -61,12 +59,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - run: pipx install poetry==2.5.3
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
-          cache: poetry
-      - run: poetry install --no-interaction
+      - run: .github/tooling/install-poetry.sh
+      - run: poetry sync --no-interaction
       - run: poetry run pip-audit --strict --skip-editable --progress-spinner off
 
   commits:
@@ -79,12 +76,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: pipx install poetry==2.5.3
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
-          cache: poetry
-      - run: poetry install --no-interaction
+      - run: .github/tooling/install-poetry.sh
+      - run: poetry sync --no-interaction
       - run: poetry run cz check --rev-range "${BASE_SHA}..${HEAD_SHA}"
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
