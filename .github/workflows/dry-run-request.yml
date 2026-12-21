@@ -10,6 +10,10 @@ name: Dry-run request
 #            `lastfm-request-<n>` (never in an artifact or a branch: Last.fm terms) and uploads the run folder.
 #   publish  publish.yml commits the run folder to `request/<n>`; deploy: deploy-pages.yml redeploys Pages.
 #   comment  posts the dashboard URL, recommended buckets, Run command syntax and summary.md (bucketer.ci_request).
+#   not-run  no secrets: when an accepted request's dry-run job didn't succeed, comments whether the owner declined it,
+#            its approval expired (inferred: 30 days waited, never started) or it failed, from the run's approvals,
+#            this attempt's jobs and the request's current state (ci_request outcome). A cancelled run (ttl.yml cancels
+#            the waiting runs of a request it expires and says so itself) or a closed request gets no comment.
 #
 # Security: the default token is read-only and every job declares its own permissions. Requester text (the issue body)
 # reaches only ci_inputs, through `env:`; titles and usernames are never used, and only the issue number appears in
@@ -292,3 +296,46 @@ jobs:
             --site-url "$SITE_URL" --output "$comment"
           gh issue comment "$NUMBER" --body-file "$comment"
           cat "$comment" >> "$GITHUB_STEP_SUMMARY"
+
+  not-run:
+    needs: [check, dry-run]
+    # Not when the check refused the request (dry-run skipped; the check commented) or failed (no `accepted` output).
+    if: always() && needs.check.outputs.accepted == 'true' && needs.dry-run.result != 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      # actions/checkout, for bucketer/ci_request.py.
+      contents: read
+      issues: write
+      # The run's approvals and this attempt's jobs.
+      actions: read
+    cache-mode: none
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+      - name: Comment whether the dry run was declined, expired or failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          RESULT: ${{ needs.dry-run.result }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/outcome"
+          mkdir -p "$dir"
+          run="repos/${GH_REPO}/actions/runs/${GITHUB_RUN_ID}"
+          state=$(gh api "repos/${GH_REPO}/issues/${NUMBER}" --jq .state)
+          gh api "${run}/approvals" --jq '.[] | {state, environments: [.environments[].name]}' > "$dir/approvals.jsonl"
+          gh api --paginate "${run}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
+            --jq '.jobs[] | {name, created_at, completed_at, steps: (.steps | length)}' > "$dir/jobs.jsonl"
+          python -m bucketer.ci_request outcome --kind dry-run --result "$RESULT" --state "$state" \
+            --approvals "$dir/approvals.jsonl" --jobs "$dir/jobs.jsonl" \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --output "$dir/comment.md"
+          if [ -f "$dir/comment.md" ]; then
+            gh issue comment "$NUMBER" --body-file "$dir/comment.md"
+            cat "$dir/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          fi

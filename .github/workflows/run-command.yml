@@ -18,6 +18,11 @@ name: Run command
 #   publish    publish.yml commits them to `request/<n>-run<k>` (forked from the dry-run commit); deploy: deploy-pages.yml.
 #   comment    posts the dashboard URL, a link per bucket CSV and summary.md (ci_request run-comment), or why an approved
 #              run stopped (stopped-comment).
+#   not-run    no secrets: when an accepted Run command's real-run job didn't succeed, comments whether the owner
+#              declined it, its approval expired (inferred: 30 days waited, never started) or it failed, from the run's
+#              approvals, this attempt's jobs and the request's current state (ci_request outcome). A cancelled run
+#              (ttl.yml cancels the waiting runs of a request it expires and says so itself) or a closed request gets no
+#              comment.
 #
 # Security: the default token is read-only and every job declares its own permissions. Requester text (the comment)
 # reaches only ci_inputs, through `env:`; expressions use only the issue number, numeric user ids, the owner's login and
@@ -417,3 +422,47 @@ jobs:
           fi
           gh issue comment "$NUMBER" --body-file "$comment"
           cat "$comment" >> "$GITHUB_STEP_SUMMARY"
+
+  not-run:
+    needs: [plan, real-run]
+    # Not when the plan refused the Run command (real-run skipped; the plan commented) or failed. A run that stopped
+    # itself after approval succeeds, and the comment job says why.
+    if: always() && needs.plan.outputs.accepted == 'true' && needs.real-run.result != 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      # actions/checkout, for bucketer/ci_request.py.
+      contents: read
+      issues: write
+      # The run's approvals and this attempt's jobs.
+      actions: read
+    cache-mode: none
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+      - name: Comment whether the run was declined, expired or failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          RESULT: ${{ needs.real-run.result }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/outcome"
+          mkdir -p "$dir"
+          run="repos/${GH_REPO}/actions/runs/${GITHUB_RUN_ID}"
+          state=$(gh api "repos/${GH_REPO}/issues/${NUMBER}" --jq .state)
+          gh api "${run}/approvals" --jq '.[] | {state, environments: [.environments[].name]}' > "$dir/approvals.jsonl"
+          gh api --paginate "${run}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
+            --jq '.jobs[] | {name, created_at, completed_at, steps: (.steps | length)}' > "$dir/jobs.jsonl"
+          python -m bucketer.ci_request outcome --kind run --result "$RESULT" --state "$state" \
+            --approvals "$dir/approvals.jsonl" --jobs "$dir/jobs.jsonl" \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --output "$dir/comment.md"
+          if [ -f "$dir/comment.md" ]; then
+            gh issue comment "$NUMBER" --body-file "$dir/comment.md"
+            cat "$dir/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          fi

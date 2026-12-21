@@ -43,6 +43,21 @@ appends `stopped=` (empty: go), `stopped=lastfm` (a Last.fm call would be needed
 `run-comment --run-dir DIR --issue N --run-index K --site-url URL --output PATH`: the comment after a published real run
 (dashboard URL, a link per bucket CSV, `summary.md`). `stopped-comment --reason lastfm|plan --output PATH`: why an
 approved run sent nothing.
+
+Gated jobs that didn't succeed (both workflows; the gated job is `dry-run` in environment `lastfm` or `real-run` in
+environment `jev`, see GATES):
+
+`outcome --kind dry-run|run --result RESULT --state open|closed --approvals PATH --jobs PATH --run-url URL --output PATH`
+writes the comment to --output only when there is one, and prints the outcome (`declined`, `expired`, `failed` or
+`none`). --result is `needs.<gated job>.result`, --state the request's current state, --approvals JSON lines
+`{state, environments: [names]}` from `GET .../actions/runs/<id>/approvals` (the review history of the whole run, every
+attempt), --jobs JSON lines `{name, created_at, completed_at, steps}` (steps = how many) from this attempt's jobs API.
+See `outcome` for the rules. A rejection is documented ("If a job is rejected, the workflow will fail", plus a
+`rejected` review in the approvals API); an expired approval is not: the gate is documented to wait at most 30 days and
+the run is capped at 35, and nothing says whether an expiry ends as `failure` or `cancelled` or whether the final job
+still runs at the 35-day cap. So it is inferred: the gated job never started a step, has no rejected review, and waited
+at least EXPIRED_AFTER. Whether a never-approved job reports zero steps is also inferred; a live rejection test (#32)
+checks it, an expiry can't practically be tested.
 """
 
 import argparse
@@ -50,8 +65,9 @@ import json
 import math
 import os
 import re
+from datetime import UTC, datetime, timedelta
 
-from .ci_ttl import read_lines, read_objects
+from .ci_ttl import parse_time, read_lines, read_objects
 
 # Caps of a dry run. The workflow passes the same numbers to the CLI as --max-lastfm-calls and
 # --max-minutes; tests/test_ci_request.py checks that they match.
@@ -138,6 +154,41 @@ STOPPED = {
         "The run was approved but stopped before sending anything to jev: it would now need more jev calls, cost or time "
         f"than the plan the owner approved. {RETRY}"
     ),
+}
+
+# The environment-gated job of each request workflow, by --kind: (job name, environment).
+GATES = {"dry-run": ("dry-run", "lastfm"), "run": ("real-run", "jev")}
+RESULTS = ("success", "failure", "cancelled", "skipped")  # what needs.<job>.result can be
+# The environment gate lets a job wait 30 days for approval; a day's margin, since the docs don't say what it counts from.
+APPROVAL_WAIT = timedelta(days=30)
+EXPIRED_AFTER = APPROVAL_WAIT - timedelta(days=1)
+RUN_PAGE = re.compile(r"https://[A-Za-z0-9.-]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/actions/runs/[1-9][0-9]{0,19}")
+OUTCOMES = {
+    "dry-run": {
+        "declined": (
+            "The owner declined this dry run, so nothing was run and there's no dashboard. You can open a new request if "
+            "you'd like to try again."
+        ),
+        "expired": (
+            "This dry run waited 30 days without the owner's approval, so the approval expired and nothing was run. You "
+            "can open a new request if you'd like to try again."
+        ),
+        "failed": (
+            "The dry run failed, so there's no dashboard yet. See the run for details: {url}\n\n"
+            "The owner may re-run it; if that works you'll get the usual comment here. Otherwise, please open a new request."
+        ),
+    },
+    "run": {
+        "declined": f"The owner declined this run, so nothing was sent to jev. {RETRY}",
+        "expired": (
+            "This run waited 30 days without the owner's approval, so the approval expired and nothing was sent to jev. "
+            "The playlist kept from the dry run has expired too, so please open a new request to run again."
+        ),
+        "failed": (
+            "This run failed, so nothing was published. See the run for details: {url}\n\n"
+            f"The owner may re-run it; if that works you'll get the usual comment here. {RETRY}"
+        ),
+    },
 }
 BUCKET_CSV = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*\.csv")  # <bucket key>.csv, as pipeline.write_buckets names them
 RUN_ID = re.compile(r"[1-9][0-9]{0,19}")
@@ -320,6 +371,61 @@ def render_run_comment(issue: int, index: int, site_url: str, files: list[str], 
     return head + links + tail
 
 
+def gated_job(jobs: list[dict], name: str) -> dict:
+    """The one job called `name` in this attempt's jobs, with its step count and timestamps checked."""
+    found = [job for job in jobs if job.get("name") == name]
+    if len(found) != 1:
+        raise SystemExit(f"expected one job named {name!r} in this attempt, found {len(found)}")
+    job = found[0]
+    if type(job.get("steps")) is not int or job["steps"] < 0:
+        raise ValueError(f"malformed job row: {job!r}")
+    parse_time(job.get("created_at"))
+    if job.get("completed_at") is not None:
+        parse_time(job["completed_at"])
+    return job
+
+
+def outcome(kind: str, result: str, state: str, approvals: list[dict], jobs: list[dict], now: datetime) -> str:
+    """Why the gated job of a `kind` workflow didn't succeed: 'declined', 'expired', 'failed', or '' for no comment.
+
+    In order:
+    - '' when it succeeded or was skipped (the check refused the request, which already commented), or when the request
+      is closed: nobody is waiting (the requester or owner closed it, or ttl.yml expired it with its own comment).
+    - The job started a step, so it was approved (or the owner bypassed the gate): 'failed' on `failure` (a step or the
+      job timeout); '' on `cancelled`.
+    - It never started: 'declined' when the run has a `rejected` review for the job's environment.
+    - 'expired' when it waited at least EXPIRED_AFTER (created_at to completed_at, else to `now`), whatever the result:
+      the docs don't say whether an expiry fails or cancels the run.
+    - Otherwise '' on `cancelled`: ttl.yml cancels the waiting runs of a request it closes (its closing comment says so,
+      and the issue may still be open for a moment, so the state can't be relied on), and an owner who cancels by hand
+      can say why (rejecting is how to decline with a comment). 'failed' on `failure` (e.g. a broken environment).
+    """
+    if result not in RESULTS:
+        raise ValueError(f"not a job result: {result!r}")
+    if result in ("success", "skipped") or state != "open":
+        return ""
+    name, environment = GATES[kind]
+    job = gated_job(jobs, name)
+    if job["steps"] > 0:
+        return "failed" if result == "failure" else ""
+    for review in approvals:
+        names = review.get("environments")
+        if not isinstance(names, list) or not isinstance(review.get("state"), str):
+            raise TypeError(f"malformed approval row: {review!r}")
+        if review["state"] == "rejected" and environment in names:
+            return "declined"
+    end = parse_time(job["completed_at"]) if job.get("completed_at") else now
+    if end - parse_time(job["created_at"]) >= EXPIRED_AFTER:
+        return "expired"
+    return "failed" if result == "failure" else ""
+
+
+def render_outcome(kind: str, reason: str, run_page: str) -> str:
+    if not RUN_PAGE.fullmatch(run_page):
+        raise SystemExit(f"--run-url is not a plain https run URL: {run_page!r}")
+    return OUTCOMES[kind][reason].format(url=run_page)
+
+
 def check_command(args: argparse.Namespace) -> None:
     with open(args.plan) as f:
         plan = json.load(f)
@@ -407,6 +513,14 @@ def stopped_comment_command(args: argparse.Namespace) -> None:
         f.write(STOPPED[args.reason] + "\n")
 
 
+def outcome_command(args: argparse.Namespace) -> None:
+    reason = outcome(args.kind, args.result, args.state, read_objects(args.approvals), read_objects(args.jobs), datetime.now(UTC))
+    if reason:
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(render_outcome(args.kind, reason, args.run_url) + "\n")
+    print(f"{args.kind} {args.result}, request {args.state}: {reason or 'none'}")
+
+
 def non_negative(kind: type):
     def parse(text: str):
         try:
@@ -492,6 +606,15 @@ def main(argv: list[str] | None = None) -> None:
     stopped.add_argument("--reason", required=True, choices=sorted(STOPPED))
     stopped.add_argument("--output", required=True, help="where to write the comment (Markdown)")
     stopped.set_defaults(handler=stopped_comment_command)
+    gate = commands.add_parser("outcome", help="why a gated job didn't succeed: declined, expired or failed")
+    gate.add_argument("--kind", required=True, choices=sorted(GATES), help="dry-run-request.yml or run-command.yml")
+    gate.add_argument("--result", required=True, choices=RESULTS, help="needs.<gated job>.result")
+    gate.add_argument("--state", required=True, choices=["open", "closed"], help="the request's current state")
+    gate.add_argument("--approvals", required=True, help="reviews as JSON lines {state, environments}")
+    gate.add_argument("--jobs", required=True, help="this attempt's jobs as JSON lines {name, created_at, completed_at, steps}")
+    gate.add_argument("--run-url", required=True, help="<server>/<owner>/<repo>/actions/runs/<id>")
+    gate.add_argument("--output", required=True, help="where to write the comment (Markdown), only when there is one")
+    gate.set_defaults(handler=outcome_command)
     args = parser.parse_args(argv)
     args.handler(args)
 

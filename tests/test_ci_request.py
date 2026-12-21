@@ -3,11 +3,13 @@ import os
 import re
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
 from bucketer import ci_request, ci_ttl
 from bucketer.ci_request import (
+    EXPIRED_AFTER,
     MAX_COST,
     MAX_DASHBOARDS,
     MAX_LASTFM_CALLS,
@@ -20,9 +22,11 @@ from bucketer.ci_request import (
     fenced,
     live_dashboards,
     next_run_index,
+    outcome,
     playlist_kept,
     preflight,
     render_comment,
+    render_outcome,
     render_run_comment,
     requester_issues,
     usd,
@@ -61,6 +65,21 @@ def run_blocks(text: str) -> list[str]:
             body.append(following)
         blocks.append("\n".join(body))
     return blocks
+
+
+def not_run_job(test: unittest.TestCase, text: str, kind: str, result: str) -> None:
+    """The `not-run` job: last in the file, no secrets or environment, the listed permissions, `ci_request outcome`."""
+    body = text[text.index("\n  not-run:\n") :]
+    test.assertEqual(re.findall(r"(?m)^  [\w-]+:$", body), ["  not-run:"])
+    test.assertNotIn("secrets.", body)
+    test.assertNotIn("environment:", body)
+    test.assertIn(
+        "    permissions:\n      # actions/checkout, for bucketer/ci_request.py.\n      contents: read\n      issues: write\n", body
+    )
+    test.assertIn("      actions: read\n    cache-mode: none\n", body)
+    test.assertIn(f"RESULT: ${{{{ {result} }}}}", body)
+    test.assertIn(f"python -m bucketer.ci_request outcome --kind {kind} ", body)
+    test.assertIn('/approvals" --jq', body)
 
 
 class DecideTest(unittest.TestCase):
@@ -217,6 +236,10 @@ class WorkflowTest(unittest.TestCase):
     def test_default_token_is_read_only(self):
         self.assertRegex(self.text, r"(?m)^permissions: \{\}$")
 
+    def test_not_run_comments_only_after_an_accepted_check(self):
+        self.assertIn("if: always() && needs.check.outputs.accepted == 'true' && needs.dry-run.result != 'success'", self.text)
+        not_run_job(self, self.text, "dry-run", "needs.dry-run.result")
+
 
 class RunLimitsTest(unittest.TestCase):
     def test_first_run_gets_index_one(self):
@@ -359,6 +382,82 @@ class RunCommentTest(unittest.TestCase):
             render_run_comment(1, 1, "http://example.com/", [], "")
 
 
+NOW = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
+
+
+def job(name: str = "dry-run", steps: int = 0, waited: timedelta = timedelta(minutes=5), completed: bool = True) -> dict:
+    created = NOW - waited
+    return {
+        "name": name,
+        "created_at": created.isoformat(),
+        "completed_at": NOW.isoformat() if completed else None,
+        "steps": steps,
+    }
+
+
+def review(state: str, environment: str = "lastfm") -> dict:
+    return {"state": state, "environments": [environment]}
+
+
+class OutcomeTest(unittest.TestCase):
+    def decide(self, result="failure", state="open", approvals=(), jobs=None, kind="dry-run"):
+        jobs = [job("check", steps=9), job()] if jobs is None else jobs
+        return outcome(kind, result, state, list(approvals), jobs, NOW)
+
+    def test_silent_on_success_skip_or_closed_request(self):
+        self.assertEqual(self.decide(result="success"), "")
+        self.assertEqual(self.decide(result="skipped"), "")
+        self.assertEqual(self.decide(state="closed", approvals=[review("rejected")]), "")
+
+    def test_declined(self):
+        self.assertEqual(self.decide(approvals=[review("rejected")]), "declined")
+        jobs = [job("plan", steps=12), job("real-run")]
+        self.assertEqual(self.decide(kind="run", approvals=[review("rejected", "jev")], jobs=jobs), "declined")
+
+    def test_a_rejection_of_another_environment_is_not_this_one(self):
+        self.assertEqual(self.decide(approvals=[review("rejected", "jev")]), "failed")
+
+    def test_a_job_that_started_failed_even_after_an_earlier_rejection(self):
+        # A re-run attempt: the approvals keep the first attempt's rejection, but this attempt was approved and ran.
+        jobs = [job(steps=6)]
+        self.assertEqual(self.decide(approvals=[review("rejected"), review("approved")], jobs=jobs), "failed")
+        self.assertEqual(self.decide(result="cancelled", jobs=jobs), "")
+
+    def test_expired_after_waiting_about_thirty_days(self):
+        for result in ("failure", "cancelled"):
+            with self.subTest(result=result):
+                self.assertEqual(self.decide(result=result, jobs=[job(waited=EXPIRED_AFTER)]), "expired")
+        self.assertEqual(self.decide(jobs=[job(waited=EXPIRED_AFTER - timedelta(minutes=1))]), "failed")
+        self.assertEqual(self.decide(jobs=[job(waited=EXPIRED_AFTER, completed=False)]), "expired")
+
+    def test_a_rejection_wins_over_a_long_wait(self):
+        self.assertEqual(self.decide(approvals=[review("rejected")], jobs=[job(waited=timedelta(days=30))]), "declined")
+
+    def test_a_cancelled_wait_stays_silent(self):
+        # ttl.yml cancels the waiting runs of a request it closes, possibly before the issue is closed.
+        self.assertEqual(self.decide(result="cancelled", jobs=[job(waited=timedelta(days=7))]), "")
+
+    def test_malformed_input_fails(self):
+        for jobs in ([], [job(), job()], [job("real-run")], [{**job(), "steps": None}], [{**job(), "created_at": "2026-12-21"}]):
+            with self.subTest(jobs=jobs), self.assertRaises((SystemExit, ValueError, TypeError)):
+                self.decide(jobs=jobs)
+        with self.assertRaises(TypeError):
+            self.decide(approvals=[{"state": "rejected", "environments": "lastfm"}])
+        with self.assertRaises(ValueError):
+            self.decide(result="timed_out")
+
+    def test_comments(self):
+        url = RUNS_URL + "4242"
+        self.assertIn("declined", render_outcome("dry-run", "declined", url))
+        self.assertIn("expired", render_outcome("run", "expired", url))
+        for kind in ("dry-run", "run"):
+            self.assertIn(f"details: {url}\n", render_outcome(kind, "failed", url))
+        self.assertIn("nothing was sent to jev", render_outcome("run", "declined", url))
+        for bad in (RUNS_URL, RUNS_URL + "1/attempts/2", "http://github.com/a/b/actions/runs/1", url + ")"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                render_outcome("dry-run", "failed", bad)
+
+
 class RunCommandTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -449,6 +548,21 @@ class RunCommandTest(unittest.TestCase):
             ci_request.main(["stopped-comment", "--reason", reason, "--output", str(out)])
             self.assertIn("stopped before sending anything to jev", out.read_text())
 
+    def test_outcome_writes_a_comment_only_when_there_is_one(self):
+        (self.path / "approvals.jsonl").write_text(json.dumps(review("rejected", "jev")) + "\n")
+        (self.path / "jobs.jsonl").write_text(json.dumps(job("plan", steps=3)) + "\n" + json.dumps(job("real-run")) + "\n")
+        out = self.path / "outcome.md"
+        argv = ["outcome", "--kind", "run", "--approvals", str(self.path / "approvals.jsonl"), "--jobs", str(self.path / "jobs.jsonl")]
+        argv += ["--run-url", RUNS_URL + "77", "--output", str(out)]
+        with mock.patch("sys.stdout"):
+            ci_request.main([*argv, "--result", "failure", "--state", "closed"])
+            self.assertFalse(out.exists())
+            ci_request.main([*argv, "--result", "failure", "--state", "open"])
+        self.assertIn("The owner declined this run", out.read_text())
+        for bad in (["--result", "timed_out", "--state", "open"], ["--result", "failure", "--state", "OPEN"]):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                ci_request.main([*argv, *bad])
+
 
 class RunWorkflowTest(unittest.TestCase):
     """run-command.yml stays in step with the module, the CLI caps and the injection rules."""
@@ -500,6 +614,10 @@ class RunWorkflowTest(unittest.TestCase):
 
     def test_default_token_is_read_only(self):
         self.assertRegex(self.text, r"(?m)^permissions: \{\}$")
+
+    def test_not_run_comments_only_after_an_accepted_plan(self):
+        self.assertIn("if: always() && needs.plan.outputs.accepted == 'true' && needs.real-run.result != 'success'", self.text)
+        not_run_job(self, self.text, "run", "needs.real-run.result")
 
 
 if __name__ == "__main__":
