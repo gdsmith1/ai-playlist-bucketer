@@ -153,6 +153,28 @@ class JevClientTest(unittest.TestCase):
         self.assertEqual(self.sdk.system_one.call_count, 1)
         self.assertIn(hashlib.sha256(b"t").hexdigest(), c.cache.data)
 
+    def test_cached_checker_matches_is_cached_without_a_client(self):
+        self.client().score("t", "l")
+        self._write_legacy_into_existing("legacy")
+        with mock.patch.object(jev, "TypeSafeClient", side_effect=AssertionError("SDK built")):
+            check = jev.cached_checker(BUCKETS, self.path)
+            other = jev.cached_checker({"doom": {"description": "Slow."}}, self.path)
+            fresh = jev.cached_checker(BUCKETS, self.path, refresh=True)
+        for text in ("t", "legacy", "new"):
+            self.assertEqual(check(text), self.client().is_cached(text), text)
+        self.assertEqual((check("t"), check("legacy"), check("new")), (True, True, False))
+        self.assertFalse(other("t"))
+        self.assertFalse(fresh("t"))
+
+    def _write_legacy_into_existing(self, text):
+        import json
+
+        with open(self.path) as f:
+            data = json.load(f)
+        data[hashlib.sha256(text.encode()).hexdigest()] = {"label": "l", "scores": {"punk": 0.5}}
+        with open(self.path, "w") as f:
+            json.dump(data, f)
+
     def test_refresh_ignores_existing_cache(self):
         self.client().score("t", "l")
         self.client(refresh=True).score("t", "l")

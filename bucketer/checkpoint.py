@@ -88,11 +88,15 @@ def interactive() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def write_recommended(run_dir: str, suggested: dict[str, dict]) -> str:
-    path = os.path.join(run_dir, RECOMMENDED_PATH)
+def write_run_json(run_dir: str, name: str, data: dict) -> str:
+    path = os.path.join(run_dir, name)
     with open(path, "w") as f:
-        json.dump(suggested, f, indent=2)
+        json.dump(data, f, indent=2)
     return path
+
+
+def write_recommended(run_dir: str, suggested: dict[str, dict]) -> str:
+    return write_run_json(run_dir, RECOMMENDED_PATH, suggested)
 
 
 def copy_hint(run_dir: str) -> str:
@@ -125,9 +129,10 @@ def load_custom(path: str, taken: set[str], run_dir: str | None = None) -> dict[
 
 
 def choose_buckets(
-    suggested: dict[str, dict], select: str | None, buckets_path: str | None = None, run_dir: str | None = None
+    suggested: dict[str, dict], select: str | None, buckets_path: str | None = None, run_dir: str | None = None, allow_empty: bool = False
 ) -> dict[str, dict]:
-    """Recommended plus custom buckets as {key: {"description": ..., "source": ...}}. Exits rather than choosing nothing."""
+    """Recommended plus custom buckets as {key: {"description": ..., "source": ...}}.
+    Exits rather than choosing nothing, unless `allow_empty` (plan mode's prediction before any buckets exist)."""
     asked = False
     if select is not None:
         keys = parse_select(select, suggested)
@@ -156,31 +161,37 @@ def choose_buckets(
         buckets_path = answer.strip() or None
     if buckets_path:
         chosen.update({k: {**b, "source": "custom"} for k, b in load_custom(buckets_path, set(chosen), run_dir).items()})
-    if not chosen:
+    if not chosen and not allow_empty:
         raise SystemExit("No buckets selected. Nothing was sent to jev.")
     return chosen
 
 
 def write_selected(run_dir: str, selected: dict[str, dict]) -> str:
-    path = os.path.join(run_dir, SELECTED_PATH)
-    with open(path, "w") as f:
-        json.dump(selected, f, indent=2)
-    return path
+    return write_run_json(run_dir, SELECTED_PATH, selected)
 
 
-def confirm_spend(jev, texts: list[str], bucket_count: int, yes: bool = False, sample: int = SAMPLE_TEXTS) -> None:
-    """Show what scoring will cost (calls for albums not already cached) and exit unless the user explicitly proceeds."""
-    pending = [t for t in dict.fromkeys(texts) if not jev.is_cached(t)]
+def format_plan(plan: dict) -> str:
+    """One line with the predicted spend of `plan` (see estimates.predict_plan)."""
+    text = f"predicted cost: ${plan['predicted_cost']:.4f}, predicted duration: about {plan['predicted_minutes']:.1f} min"
+    if plan["lastfm_calls"]:
+        text += f" (incl. {plan['lastfm_calls']} Last.fm call(s))"
+    return text
+
+
+def confirm_spend(plan: dict, pending: list[str], bucket_count: int, yes: bool = False, sample: int = SAMPLE_TEXTS) -> None:
+    """Show the prediction (jev calls for albums not already cached, cost, duration) and exit unless the user explicitly proceeds.
+    `plan` comes from estimates.predict_plan; `pending` are the uncached texts, shown as samples."""
     print(
-        f"\njev: {len(pending)} call(s) needed for {len(texts)} album(s) ({len(texts) - len(pending)} cached), each asking {bucket_count} bucket question(s)"
+        f"\njev: {plan['pending']} call(s) needed for {plan['albums']} album(s) ({plan['cached']} cached), each asking {bucket_count} bucket question(s)"
     )
-    if not pending:
+    if not plan["pending"]:
         return
+    print(format_plan(plan))
     for text in pending[:sample]:
         print("  sample input: " + text.replace("\n", "\n                "))
     if yes:
         return
     if not interactive():
         raise SystemExit("No terminal to confirm in. Pass --yes to proceed with the jev calls above.")
-    if not ask_confirm(f"Send {len(pending)} call(s) to jev?"):
+    if not ask_confirm(f"Send {plan['pending']} call(s) to jev?"):
         raise SystemExit("Not confirmed. Nothing was sent to jev.")

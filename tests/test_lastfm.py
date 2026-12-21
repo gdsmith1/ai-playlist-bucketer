@@ -324,6 +324,86 @@ class GetJsonTest(Base):
         self.assertIn(503, adapter.max_retries.status_forcelist)
 
 
+OFFLINE_CACHE = {
+    "album": {
+        "kyuss|wretch": {"tags": [{"name": "stoner rock", "count": 100}], "cover": ""},
+        "sleep|dopesmoker": {"tags": []},
+    },
+    "artist": {"kyuss": {"tags": [{"name": "desert rock", "count": 90}], "extras": {"similar_artists": ["Fu Manchu"], "similar_full": []}}},
+    "tag": {"stoner rock": {"summary": "Heavy.", "reach": 5, "taggings": 9}},
+}
+
+
+class OfflineTest(unittest.TestCase):
+    """Plan mode: cache only, no key, no request, nothing written; misses are recorded for the prediction."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "lastfm_cache.json")
+        with open(self.path, "w") as f:
+            json.dump(OFFLINE_CACHE, f)
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("LASTFM_API_KEY", None)
+        network = mock.patch.object(requests.Session, "request", side_effect=AssertionError("network call"))
+        network.start()
+        self.addCleanup(network.stop)
+        self.p = LastfmClient(cache_path=self.path, offline=True, sleep=self.fail)
+
+    def test_online_still_needs_the_key(self):
+        with self.assertRaisesRegex(SystemExit, "LASTFM_API_KEY"):
+            LastfmClient(cache_path=self.path)
+
+    def test_cached_album_is_read_and_nothing_recorded(self):
+        e = self.p.fetch("Kyuss", "Wretch (Deluxe Edition)")
+        self.assertEqual([t["name"] for t in e.album_tags], ["stoner rock"])
+        self.assertEqual(e.similar_artists, ["Fu Manchu"])
+        self.assertTrue(self.p.is_cached("Kyuss", "Wretch"))
+        self.assertEqual(self.p.missing, {k: set() for k in ("album", "artist", "tag", "cover", "similar")})
+
+    def test_misses_are_recorded_once_and_not_cached(self):
+        self.p.fetch("Sleep", "Dopesmoker", similar=True)  # album cached without cover, artist missing
+        self.p.fetch("Sleep", "Holy Mountain")
+        self.p.fetch("Kyuss", "Wretch", similar=True)  # similar_full cached
+        self.assertIsNone(self.p.tag_info("doom"))
+        self.assertEqual(self.p.tag_info("stoner rock")["summary"], "Heavy.")
+        self.assertEqual(
+            self.p.missing,
+            {"album": {"sleep|holy mountain"}, "artist": {"sleep"}, "tag": {"doom"}, "cover": {"sleep|dopesmoker"}, "similar": set()},
+        )
+        self.assertFalse(self.p.is_cached("Sleep", "Dopesmoker"))
+        self.assertNotIn("sleep", self.p.cache.section("artist"))
+        self.assertEqual(self.p.stats["errors"], 0)
+
+    def test_missing_similar_artists_recorded(self):
+        with open(self.path, "w") as f:
+            json.dump({"artist": {"kyuss": {"tags": [], "extras": {}}}}, f)
+        p = LastfmClient(cache_path=self.path, offline=True)
+        self.assertEqual(p.fetch("Kyuss", "Wretch", similar=True).similar_full, [])
+        self.assertEqual(p.missing["similar"], {"kyuss"})
+
+    def test_unknown_album_needs_no_call(self):
+        self.p.fetch("Kyuss", "")
+        self.assertEqual(self.p.missing["album"], set())
+        self.assertTrue(self.p.is_cached("Kyuss", ""))
+
+    def test_flush_writes_nothing_and_missing_file_is_not_created(self):
+        with open(self.path) as f:
+            before = f.read()
+        self.p.fetch("Sleep", "Holy Mountain")
+        self.p.flush()
+        with open(self.path) as f:
+            self.assertEqual(f.read(), before)
+        missing = os.path.join(os.path.dirname(self.path), "new", "lastfm.json")
+        p = LastfmClient(cache_path=missing, offline=True)
+        p.fetch("Kyuss", "Wretch")
+        p.flush()
+        self.assertFalse(os.path.exists(os.path.dirname(missing)))
+        self.assertEqual(p.missing["album"], {"kyuss|wretch"})
+
+
 if __name__ == "__main__":
     unittest.main()
 

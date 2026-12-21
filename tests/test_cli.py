@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -6,8 +7,12 @@ import tempfile
 import unittest
 from unittest import mock
 
-from bucketer import cli
+import requests
+
+from bucketer import cli, estimates, jev
 from bucketer.dashboard import analysis as analysis_module
+from bucketer.formatting import format_for_jev
+from bucketer.lastfm import LastfmClient
 from bucketer.models import Enrichment
 
 HEADER = "Artist(s) Name , Track Name , Album Name , Release Date , Length , ISRC"
@@ -42,6 +47,7 @@ class EndToEndTest(unittest.TestCase):
         if prep:
             prep()
         self.lastfm = fake_lastfm = mock.Mock(stats={"calls": 0, "cache_hits": 0, "errors": 0})
+        fake_lastfm.missing = {kind: set() for kind in ("album", "artist", "tag", "cover", "similar")}
         fake_lastfm.fetch.return_value = Enrichment(artist_tags=[{"name": "stoner rock", "count": 100}])
         fake_lastfm.tag_info.return_value = {"summary": "Heavy.", "reach": 5, "taggings": 9}
         fake_jev = mock.Mock(usage={"input_tokens": 0, "output_tokens": 0, "call_count": 0})
@@ -73,14 +79,16 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(self.read(run_dir, "other.csv"), [HEADER, ROWS[2]])
 
     def test_dry_run_never_scores_and_writes_nothing(self):
-        jev, run_dir = self.run_main("--dry-run")
+        jev, run_dir = self.run_main("--dry-run", select=None)
         jev.score.assert_not_called()
         self.assertEqual(sorted(os.listdir(run_dir)), ["dashboard.html", "recommended_buckets.json"])
+        self.assertFalse(self.lastfm_cls.call_args.kwargs["offline"])
 
     def test_dry_run_never_builds_jev_client(self):
-        with mock.patch.object(cli, "JevClient") as jev_cls:
-            self.run_main("--dry-run", "--no-dashboard")
-        jev_cls.assert_not_called()
+        for select in (None, "all"):  # plain dry run and plan mode
+            with self.subTest(select=select), mock.patch.object(cli, "JevClient") as jev_cls:
+                self.run_main("--dry-run", "--no-dashboard", select=select)
+            jev_cls.assert_not_called()
 
     def test_all_albums_fetched_before_selection_and_scoring(self):
         seen = {}
@@ -96,7 +104,7 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(seen, {"fetched": 2, "suggested": ["stoner_rock"]})
 
     def test_dry_run_no_dashboard_writes_nothing(self):
-        jev, run_dir = self.run_main("--dry-run", "--no-dashboard")
+        jev, run_dir = self.run_main("--dry-run", "--no-dashboard", select=None)
         jev.score.assert_not_called()
         self.assertEqual(os.listdir(run_dir), ["recommended_buckets.json"])
         with open(os.path.join(run_dir, "recommended_buckets.json")) as f:
@@ -130,6 +138,15 @@ class EndToEndTest(unittest.TestCase):
         _, run_dir = self.run_main("--no-dashboard", scores={"kyuss|wretch": {"stoner_rock": 0}, "sleep|dopesmoker": {"stoner_rock": 0}})
         self.assertNotIn("dashboard.html", os.listdir(run_dir))
 
+    def test_real_run_confirmation_gets_the_prediction(self):
+        with mock.patch.object(cli, "confirm_spend") as confirm:
+            self.run_main(scores={"kyuss|wretch": {"stoner_rock": 0}, "sleep|dopesmoker": {"stoner_rock": 0}})
+        plan, pending, bucket_count, yes = confirm.call_args.args
+        self.assertEqual((plan["albums"], plan["pending"], plan["cached"], plan["lastfm_calls"]), (2, 2, 0, 0))
+        self.assertGreater(plan["predicted_cost"], 0)
+        self.assertEqual(plan["predicted_minutes"], estimates.predict_minutes(jev_calls=2))
+        self.assertEqual((len(pending), bucket_count, yes), (2, 1, True))
+
     def test_real_run_declined_at_confirmation_never_scores(self):
         with (
             mock.patch("bucketer.checkpoint.interactive", return_value=True),
@@ -150,19 +167,19 @@ class EndToEndTest(unittest.TestCase):
         self.jev_cls.assert_not_called()
 
     def test_defaults_lastfm_cache_in_cwd_and_timestamped_run_folder(self):
-        _, run_dir = self.run_main("--dry-run")
-        self.assertEqual(self.lastfm_cls.call_args.kwargs, {"cache_path": "lastfm_cache.json", "refresh": False})
+        _, run_dir = self.run_main("--dry-run", select=None)
+        self.assertEqual(self.lastfm_cls.call_args.kwargs, {"cache_path": "lastfm_cache.json", "refresh": False, "offline": False})
         self.assertRegex(run_dir, r"^runs[/\\]\d{8}-\d{6}$")
 
     def test_run_dir_and_lastfm_cache_flags(self):
-        _, run_dir = self.run_main("--dry-run", "--run-dir", "out", "--lastfm-cache", "cache/lastfm.json", "--refresh-lastfm")
+        _, run_dir = self.run_main("--dry-run", "--run-dir", "out", "--lastfm-cache", "cache/lastfm.json", "--refresh-lastfm", select=None)
         self.assertEqual(run_dir, "out")
         self.assertEqual(sorted(os.listdir("out")), ["dashboard.html", "recommended_buckets.json"])
         self.assertFalse(os.path.exists("runs"))
-        self.assertEqual(self.lastfm_cls.call_args.kwargs, {"cache_path": "cache/lastfm.json", "refresh": True})
+        self.assertEqual(self.lastfm_cls.call_args.kwargs, {"cache_path": "cache/lastfm.json", "refresh": True, "offline": False})
 
     def test_run_dir_may_be_an_existing_empty_folder(self):
-        _, run_dir = self.run_main("--dry-run", "--no-dashboard", "--run-dir", "out", prep=lambda: os.mkdir("out"))
+        _, run_dir = self.run_main("--dry-run", "--no-dashboard", "--run-dir", "out", select=None, prep=lambda: os.mkdir("out"))
         self.assertEqual(os.listdir(run_dir), ["recommended_buckets.json"])
 
     def test_run_dir_not_empty_fails_before_lastfm(self):
@@ -178,6 +195,154 @@ class EndToEndTest(unittest.TestCase):
     def test_run_dir_that_is_a_file_fails(self):
         with self.assertRaisesRegex(SystemExit, "not an empty folder"):
             self.run_main("--dry-run", "--run-dir", "p.csv")
+
+
+STONER = [{"name": "stoner rock", "count": 100}]
+LASTFM_CACHE = {
+    "album": {"kyuss|wretch": {"tags": STONER, "cover": ""}, "sleep|dopesmoker": {"tags": STONER, "cover": ""}},
+    "artist": {
+        "kyuss": {"tags": [{"name": "desert rock", "count": 90}], "extras": {"similar_artists": [], "similar_full": []}},
+        "sleep": {"tags": [{"name": "doom metal", "count": 90}], "extras": {"similar_artists": [], "similar_full": []}},
+    },
+    "tag": {t: {"summary": "s", "reach": 1, "taggings": 1} for t in ("stoner rock", "desert rock", "doom metal")},
+}
+CUSTOM = {"mine": {"description": "Mine"}}
+
+
+class PlanModeTest(unittest.TestCase):
+    """Plan mode with the real Last.fm client and jev cache: no API keys, and any HTTP request or jev SDK use fails."""
+
+    def setUp(self):
+        for name in ("MIN_CLUSTER_ALBUMS", "MIN_CLUSTER_SONGS", "MIN_TAG_ALBUMS"):
+            patcher = mock.patch.object(analysis_module, name, 1)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cwd = os.getcwd()
+        os.chdir(tmp.name)
+        self.addCleanup(os.chdir, cwd)
+        with open("p.csv", "w") as f:
+            f.write("\n".join([HEADER, *ROWS]) + "\n")
+        with open("custom.json", "w") as f:
+            json.dump(CUSTOM, f)
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        for key in ("LASTFM_API_KEY", "TYPESAFE_API_KEY"):
+            os.environ.pop(key, None)
+        for patcher in (
+            mock.patch.object(cli, "load_dotenv"),
+            mock.patch.object(requests.Session, "request", side_effect=AssertionError("HTTP request in plan mode")),
+            mock.patch.object(jev, "TypeSafeClient", side_effect=AssertionError("jev SDK built in plan mode")),
+            mock.patch.object(cli, "JevClient", side_effect=AssertionError("JevClient built in plan mode")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write_lastfm(self, cache):
+        os.makedirs("cache", exist_ok=True)
+        with open("cache/lastfm.json", "w") as f:
+            json.dump(cache, f)
+
+    def cache_jev(self, buckets, artist, album, year):
+        """Store a jev score for this album's text, as an earlier real run would have."""
+        text = format_for_jev(artist, album, year, LastfmClient("cache/lastfm.json", offline=True).fetch(artist, album))
+        key = hashlib.sha256(f"{jev.fingerprint(buckets)}\n{text}".encode()).hexdigest()
+        with open("jev.json", "w") as f:
+            json.dump({key: {"label": "x", "scores": {k: 0 for k in buckets}, "fingerprint": jev.fingerprint(buckets)}}, f)
+
+    def plan(self, *extra):
+        argv = ["p.csv", "--dry-run", "--run-dir", "out", "--lastfm-cache", "cache/lastfm.json", "--jev-cache", "jev.json", *extra]
+        with contextlib.redirect_stdout(io.StringIO()):
+            cli.main(argv)
+        with open("out/plan.json") as f:
+            return json.load(f)
+
+    def test_all_cached_writes_plan_without_network_or_keys(self):
+        self.write_lastfm(LASTFM_CACHE)
+        with open("cache/lastfm.json") as f:
+            before = f.read()
+        plan = self.plan("--select", "all")
+        self.assertEqual((plan["albums"], plan["pending"], plan["cached"], plan["lastfm_calls"]), (2, 2, 0, 0))
+        self.assertGreater(plan["predicted_cost"], 0)
+        self.assertAlmostEqual(plan["predicted_minutes"], estimates.predict_minutes(jev_calls=2))
+        self.assertEqual(set(plan), {"albums", "pending", "cached", "predicted_cost", "predicted_minutes", "lastfm_calls"})
+        self.assertEqual(sorted(os.listdir("out")), ["dashboard.html", "plan.json", "recommended_buckets.json", "selected_buckets.json"])
+        with open("cache/lastfm.json") as f:
+            self.assertEqual(f.read(), before)
+        self.assertFalse(os.path.exists("jev.json"))
+
+    def test_jev_cached_album_is_not_pending(self):
+        self.write_lastfm(LASTFM_CACHE)
+        self.cache_jev(CUSTOM, "Kyuss", "Wretch", "1991")
+        plan = self.plan("--buckets", "custom.json", "--no-dashboard")
+        self.assertEqual((plan["pending"], plan["cached"], plan["lastfm_calls"]), (1, 1, 0))
+        with open("out/selected_buckets.json") as f:
+            self.assertEqual(json.load(f), {"mine": {"description": "Mine", "source": "custom"}})
+
+    def test_uncached_album_counts_toward_lastfm_calls_and_pending(self):
+        cache = json.loads(json.dumps(LASTFM_CACHE))
+        del cache["album"]["sleep|dopesmoker"], cache["artist"]["sleep"]
+        self.write_lastfm(cache)
+        self.cache_jev(CUSTOM, "Kyuss", "Wretch", "1991")
+        plan = self.plan("--buckets", "custom.json", "--no-dashboard")
+        self.assertEqual((plan["pending"], plan["cached"]), (1, 1))
+        self.assertEqual(plan["lastfm_calls"], estimates.predict_lastfm_calls(albums=1, artists=1))
+        unfetched = estimates.predict_plan(2, [], CUSTOM, unfetched=1, lastfm_calls=plan["lastfm_calls"])
+        self.assertEqual(plan, unfetched)
+        with_dashboard = self.plan_again("--buckets", "custom.json", "--similar")
+        self.assertEqual(
+            with_dashboard["lastfm_calls"],
+            estimates.predict_lastfm_calls(albums=1, artists=1, tags=estimates.LASTFM_MAX_TAGS_PER_RUN, similar_artists=1),
+        )
+
+    def plan_again(self, *extra):
+        for name in os.listdir("out"):
+            os.remove(os.path.join("out", name))
+        return self.plan(*extra)
+
+    def test_uncached_dashboard_tags_count(self):
+        cache = json.loads(json.dumps(LASTFM_CACHE))
+        del cache["tag"]["doom metal"]
+        self.write_lastfm(cache)
+        self.assertEqual(self.plan("--select", "all")["lastfm_calls"], estimates.predict_lastfm_calls(tags=1))
+
+    def test_custom_plus_recommended_buckets_cost_more(self):
+        self.write_lastfm(LASTFM_CACHE)
+        recommended = self.plan("--select", "all")
+        both = self.plan_again("--select", "all", "--buckets", "custom.json")
+        with open("out/selected_buckets.json") as f:
+            self.assertEqual({b["source"] for b in json.load(f).values()}, {"recommended", "custom"})
+        self.assertEqual(both["pending"], recommended["pending"])
+        self.assertGreater(both["predicted_cost"], recommended["predicted_cost"])
+
+    def test_select_none_without_buckets_predicts_the_dry_run_before_any_buckets_exist(self):
+        plan = self.plan("--select", "none", "--similar")  # no Last.fm cache at all
+        lastfm_calls = estimates.predict_lastfm_calls(albums=2, artists=2, tags=estimates.LASTFM_MAX_TAGS_PER_RUN, similar_artists=2)
+        self.assertEqual(
+            plan,
+            {
+                "albums": 2,
+                "pending": 0,
+                "cached": 0,
+                "predicted_cost": 0.0,
+                "predicted_minutes": estimates.predict_minutes(lastfm_calls=lastfm_calls),
+                "lastfm_calls": lastfm_calls,
+            },
+        )
+        self.assertNotIn("selected_buckets.json", os.listdir("out"))
+        self.assertFalse(os.path.exists("cache"))
+
+    def test_select_all_with_no_suggestions_exits_instead_of_predicting_nothing(self):
+        with self.assertRaisesRegex(SystemExit, "No buckets selected"):
+            self.plan("--select", "all")  # no Last.fm cache, so no tags and no suggested buckets
+
+    def test_buckets_without_select_never_prompts(self):
+        self.write_lastfm(LASTFM_CACHE)
+        with mock.patch("bucketer.checkpoint.interactive", return_value=True), mock.patch("bucketer.checkpoint.ask_checkbox") as ask:
+            self.plan("--buckets", "custom.json")
+        ask.assert_not_called()
 
 
 class DemoRunDirTest(unittest.TestCase):

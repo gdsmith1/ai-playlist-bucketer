@@ -30,7 +30,11 @@ HTTP_TIMEOUT = 20
 # Transport-level retries (429/5xx/connection errors, Retry-After honored) are urllib3's job.
 HTTP_RETRY = Retry(total=4, backoff_factor=1.0, backoff_max=30, status_forcelist=(429, 500, 502, 503, 504), raise_on_status=False)
 
-OK, NOT_FOUND, ERROR = "ok", "not_found", "error"
+OK, NOT_FOUND, ERROR, MISSING = "ok", "not_found", "error", "missing"
+
+
+class _NeedsNetwork(Exception):
+    """Raised instead of a request by an offline client (plan mode); turned into a MISSING lookup."""
 
 
 class Throttle:
@@ -82,11 +86,22 @@ def _dedupe(names: list[str | None]) -> list[str]:
 
 
 class LastfmClient:
-    def __init__(self, cache_path: str = LASTFM_CACHE_PATH, sleep: Callable[[float], None] = time.sleep, refresh: bool = False) -> None:
+    """With offline=True (plan mode) it reads the cache only: no API key, no request, no cache writes. Lookups the cache
+    can't answer are recorded in `missing` (kind -> keys) instead, so the calls a real run would make can be predicted."""
+
+    def __init__(
+        self,
+        cache_path: str = LASTFM_CACHE_PATH,
+        sleep: Callable[[float], None] = time.sleep,
+        refresh: bool = False,
+        offline: bool = False,
+    ) -> None:
+        self.offline = offline
+        self.missing: dict[str, set[str]] = {kind: set() for kind in ("album", "artist", "tag", "cover", "similar")}
         self.api_key = os.environ.get("LASTFM_API_KEY")
-        if not self.api_key:
+        if not self.api_key and not offline:
             raise SystemExit("LASTFM_API_KEY is not set (add it to .env)")
-        if os.path.dirname(cache_path):
+        if os.path.dirname(cache_path) and not offline:
             os.makedirs(os.path.dirname(cache_path), exist_ok=True)
         self.cache = JsonCache(cache_path, fresh=refresh)
         for section in ("artist", "album", "tag"):
@@ -112,7 +127,9 @@ class LastfmClient:
             return resp.status_code, None
 
     def _call(self, method: str, **params: Any) -> tuple[str, dict | None]:
-        """Return (OK, data) | (NOT_FOUND, None) | (ERROR, None)."""
+        """Return (OK, data) | (NOT_FOUND, None) | (ERROR, None). Raises _NeedsNetwork when offline."""
+        if self.offline:
+            raise _NeedsNetwork
         query = {"method": method, "api_key": self.api_key, "format": "json", "autocorrect": 1, **params}
         backoff = 2.0
         for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
@@ -252,12 +269,22 @@ class LastfmClient:
 
     # -- public -------------------------------------------------------------
 
+    def _lookup(self, kind: str, key: str, lookup: Callable[[], tuple[str, Any]]) -> tuple[str, Any]:
+        """Run `lookup`; offline, a lookup that needs the network is recorded in `missing[kind]` and returns (MISSING, None)."""
+        try:
+            return lookup()
+        except _NeedsNetwork:
+            self.missing[kind].add(key)
+            return MISSING, None
+
     def _cached(self, section: str, key: str, lookup: Callable[[], tuple[str, dict | None]]) -> dict | None:
         cache = self.cache.section(section)
         if key in cache:
             self.stats["cache_hits"] += 1
             return cache[key]
-        status, value = lookup()
+        status, value = self._lookup(section, key, lookup)
+        if status == MISSING:
+            return None
         if status == ERROR:
             self.stats["errors"] += 1
             return None
@@ -267,7 +294,9 @@ class LastfmClient:
     def _cover_for(self, payload: dict, artist: str, album: str) -> str | None:
         """Cover URL stored on the album cache entry; fetched once and remembered ("" = none found). Errors leave it unset."""
         if "cover" not in payload:
-            status, url = self.lookup_cover(artist, album)
+            status, url = self._lookup("cover", self._album_key(artist, album), lambda: self.lookup_cover(artist, album))
+            if status == MISSING:
+                return None
             if status == ERROR:
                 self.stats["errors"] += 1
                 return None
@@ -276,10 +305,21 @@ class LastfmClient:
             self.stats["cache_hits"] += 1
         return payload["cover"] or None
 
+    @staticmethod
+    def _artist_key(artist: str) -> str:
+        return _norm(primary_artist(artist))
+
+    @classmethod
+    def _album_key(cls, artist: str, album: str) -> str:
+        return f"{cls._artist_key(artist)}|{_norm(clean_album(album))}"
+
+    def is_cached(self, artist: str, album: str) -> bool:
+        """True when the album and its artist lookups are both in the cache (found or not), i.e. its jev text is final."""
+        return self._album_key(artist, album) in self.cache.section("album") and self._artist_key(artist) in self.cache.section("artist")
+
     def fetch(self, artist: str, album: str, similar: bool = False) -> Enrichment:
-        a = _norm(primary_artist(artist))
-        album_payload = self._cached("album", f"{a}|{_norm(clean_album(album))}", lambda: self.lookup_album(artist, album))
-        artist_payload = self._cached("artist", a, lambda: self.lookup_artist(artist))
+        album_payload = self._cached("album", self._album_key(artist, album), lambda: self.lookup_album(artist, album))
+        artist_payload = self._cached("artist", self._artist_key(artist), lambda: self.lookup_artist(artist))
         enrichment = Enrichment()
         if album_payload is not None:
             enrichment.cover = self._cover_for(album_payload, artist, album)
@@ -296,13 +336,15 @@ class LastfmClient:
 
     def similar_artists(self, artist: str) -> list[dict]:
         """Up to SIMILAR_LIMIT [{name, match}] for an artist, stored on its artist cache entry (extras.similar_full); fetched lazily, errors not cached."""
-        key = _norm(primary_artist(artist))
+        key = self._artist_key(artist)
         payload = self.cache.section("artist").get(key)
         if payload is None:
             return []
         extras = payload.setdefault("extras", {})
         if "similar_full" not in extras:
-            status, similar = self.lookup_similar(key)
+            status, similar = self._lookup("similar", key, lambda: self.lookup_similar(key))
+            if status == MISSING:
+                return []
             if status == ERROR:
                 self.stats["errors"] += 1
                 return []
@@ -316,4 +358,5 @@ class LastfmClient:
         return self._cached("tag", _norm(name), lambda: self.lookup_tag(name))
 
     def flush(self) -> None:
-        self.cache.flush()
+        if not self.offline:
+            self.cache.flush()

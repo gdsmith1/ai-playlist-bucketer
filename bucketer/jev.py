@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+from collections.abc import Callable
 from typing import Any
 
 from typesafe_sdk import RetryPolicy, Score, TypeSafeClient
@@ -52,6 +53,29 @@ def fingerprint(buckets: dict) -> str:
     return hashlib.sha256(json.dumps(spec, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
+def _cache_key(fp: str, text: str) -> str:
+    return hashlib.sha256(f"{fp}\n{text}".encode()).hexdigest()
+
+
+def _adoptable(entry: dict, question_keys: set[str]) -> bool:
+    """A legacy entry (no fingerprint) is only trusted if it scored exactly today's bucket keys."""
+    return "fingerprint" not in entry and set(entry.get("scores", {})) == question_keys
+
+
+def _in_cache(cache: JsonCache, fp: str, question_keys: set[str], text: str) -> bool:
+    if _cache_key(fp, text) in cache:
+        return True
+    legacy = cache.get(hashlib.sha256(text.encode("utf-8")).hexdigest())
+    return legacy is not None and _adoptable(legacy, question_keys)
+
+
+def cached_checker(buckets: dict, cache_path: str = "jev_cache.json", refresh: bool = False) -> Callable[[str], bool]:
+    """`JevClient(buckets, ...).is_cached` without building a JevClient: reads the cache file only (no SDK, no key)."""
+    cache = JsonCache(cache_path, fresh=refresh)
+    fp, keys = fingerprint(buckets), {key for key in buckets if key != FALLBACK_BUCKET}
+    return lambda text: _in_cache(cache, fp, keys, text)
+
+
 class JevClient:
     def __init__(self, buckets: dict, cache_path: str = "jev_cache.json", refresh: bool = False, client: Any = None) -> None:
         self.questions = build_questions(buckets)
@@ -60,19 +84,12 @@ class JevClient:
         self._client = client
         self.usage = {"input_tokens": 0, "output_tokens": 0, "call_count": 0}
 
-    def _adoptable(self, entry: dict) -> bool:
-        """A legacy entry (no fingerprint) is only trusted if it scored exactly today's bucket keys."""
-        return "fingerprint" not in entry and set(entry.get("scores", {})) == set(self.questions)
-
     def is_cached(self, text: str) -> bool:
         """True when `score(text, ...)` would be answered without a jev call."""
-        if self._cache_key(text) in self.cache:
-            return True
-        legacy = self.cache.get(hashlib.sha256(text.encode("utf-8")).hexdigest())
-        return legacy is not None and self._adoptable(legacy)
+        return _in_cache(self.cache, self.fingerprint, set(self.questions), text)
 
     def _cache_key(self, text: str) -> str:
-        return hashlib.sha256(f"{self.fingerprint}\n{text}".encode()).hexdigest()
+        return _cache_key(self.fingerprint, text)
 
     def _sdk(self) -> Any:
         if self._client is None:
@@ -89,7 +106,7 @@ class JevClient:
         if cache_key in self.cache:
             return self.cache.get(cache_key)["scores"]
         legacy = self.cache.get(text_hash)
-        if legacy is not None and self._adoptable(legacy):
+        if legacy is not None and _adoptable(legacy, set(self.questions)):
             # Pre-fingerprint entry, paid for against the buckets in use then. Copy it under the
             # bucket-aware key; the legacy entry stays, so nothing is ever lost.
             self.cache.set(cache_key, {**legacy, "fingerprint": self.fingerprint})

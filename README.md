@@ -37,6 +37,7 @@ Options:
 - `--sample N` / `--seed S` — process N randomly chosen rows, original order kept (default seed 7; the same seed picks the same rows)
 - `--threshold X` — minimum score (0-2) for an album to land in a bucket (default 0.8)
 - `--dry-run` — skip `jev`; still fetches/caches Last.fm tags and prints the text that would be sent per album, and writes `dashboard.html` (see Output)
+- `--dry-run` with `--select` and/or `--buckets` — plan mode: reads the Last.fm and jev caches only (no network, no API keys, no prompts) and writes `plan.json` with the albums, pending and cached jev calls, predicted cost (USD), predicted minutes and the Last.fm calls still needed (albums missing from the Last.fm cache count as both). `--select none` without `--buckets` predicts the Last.fm side of a dry run before any buckets exist
 - `--demo` — build `dashboard.html` from synthetic data and exit: no CSV, Last.fm or jev (the CSV argument is not needed). Meant for fast dashboard UI work; includes the Selected buckets tab
 - `--yes` — proceed with the jev calls without the confirmation prompt (needed when there is no terminal)
 - `--select all|none|a,b,c` — score with these recommended buckets instead of showing the checklist (`none` = no recommended buckets)
