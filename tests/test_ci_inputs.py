@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -196,6 +197,227 @@ class MainTest(unittest.TestCase):
         with open(self.message) as f:
             self.assertEqual(f.read(), ci_inputs.MISSING_UPLOAD + "\n")
         self.assertFalse(os.path.exists(self.csv))
+
+
+# Run command comments.
+RECOMMENDED = {
+    "stoner_rock": {"description": "Albums tagged stoner rock.", "tags": ["stoner rock"], "albums": 3, "songs": 9},
+    "post_punk": {"description": "Albums tagged post-punk.", "tags": ["post-punk"], "albums": 2, "songs": 5},
+    "shoegaze": {"description": "Albums tagged shoegaze.", "tags": ["shoegaze"], "albums": 1, "songs": 2},
+}
+JSON_URL = "https://github.com/user-attachments/files/24680199/custom.json"
+CUSTOM = {"desert": {"description": " Heavy, fuzzy desert rock. ", "tags": ["ignored"]}}
+FENCED = "```json\n" + json.dumps(CUSTOM, indent=2) + "\n```"
+ATTACHED = f"[custom.json]({JSON_URL})"
+
+
+class RunMainTest(unittest.TestCase):
+    """`run` end to end: comment in COMMENT_BODY, outputs in GITHUB_OUTPUT, custom JSON and message files."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.recommended, self.custom, self.message, self.output = (
+            os.path.join(tmp.name, n) for n in ("recommended_buckets.json", "custom.json", "rejection.md", "output")
+        )
+        with open(self.recommended, "w") as f:
+            json.dump(RECOMMENDED, f)
+
+    def run_main(self, comment, response=None):
+        session = session_returning(response or FakeResponse(chunks=[json.dumps(CUSTOM).encode()]))
+        env = {"COMMENT_BODY": comment, "GITHUB_OUTPUT": self.output}
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(ci_inputs, "make_session", return_value=session),
+            mock.patch("sys.stderr"),
+        ):
+            ci_inputs.main(["run", "--recommended", self.recommended, "--custom", self.custom, "--message", self.message])
+        self.session = session
+        with open(self.output) as f:
+            return dict(line.split("=", 1) for line in f.read().splitlines())
+
+    def accepted(self, comment, select, custom=None, response=None):
+        self.assertEqual(self.run_main(comment, response), {"accepted": "true", "select": select, "custom": "true" if custom else "false"})
+        self.assertFalse(os.path.exists(self.message))
+        if custom is None:
+            self.assertFalse(os.path.exists(self.custom))
+        else:
+            with open(self.custom) as f:
+                self.assertEqual(json.load(f), custom)
+
+    def rejected(self, comment, response=None):
+        self.assertEqual(self.run_main(comment, response), {"accepted": "false", "select": "", "custom": "false"})
+        self.assertFalse(os.path.exists(self.custom))
+        with open(self.message) as f:
+            return f.read().removesuffix("\n")
+
+    # The four rows of the Run command table.
+    def test_recommended_selects_all(self):
+        self.accepted("/run recommended", "all")
+        self.accepted("\r\n  /run   recommended  \r\n\r\n", "all")
+
+    def test_recommended_names(self):
+        self.accepted("/run recommended stoner_rock,shoegaze", "stoner_rock,shoegaze")
+        self.accepted("/run recommended stoner_rock, shoegaze, stoner_rock", "stoner_rock,shoegaze")
+
+    def test_custom_only_fenced_block(self):
+        self.accepted(f"/run\n\n{FENCED}\n", "", {"desert": {"description": "Heavy, fuzzy desert rock."}})
+        self.session.get.assert_not_called()
+        self.accepted("/run\n```\n" + json.dumps(CUSTOM) + "\n```", "", {"desert": {"description": "Heavy, fuzzy desert rock."}})
+        self.accepted(f"/run\r\n{FENCED}".replace("\n", "\r\n"), "", {"desert": {"description": "Heavy, fuzzy desert rock."}})
+
+    def test_custom_only_attachment(self):
+        self.accepted(f"/run\n\n{ATTACHED}\n", "", {"desert": {"description": "Heavy, fuzzy desert rock."}})
+        self.session.get.assert_called_once_with(JSON_URL, stream=True, timeout=ci_inputs.TIMEOUT, allow_redirects=True)
+        bom = FakeResponse(chunks=[b"\xef\xbb\xbf" + json.dumps(CUSTOM).encode()])
+        self.accepted(f"/run\n{ATTACHED}", "", {"desert": {"description": "Heavy, fuzzy desert rock."}}, response=bom)
+
+    def test_recommended_names_and_custom(self):
+        expected = {"desert": {"description": "Heavy, fuzzy desert rock."}}
+        self.accepted(f"/run recommended post_punk,shoegaze\n{FENCED}", "post_punk,shoegaze", expected)
+        self.accepted(f"/run recommended post_punk\n\n{ATTACHED}", "post_punk", expected)
+        self.accepted(f"/run recommended\n{FENCED}", "all", expected)
+
+    # Custom bucket validation.
+    def test_other_is_renamed(self):
+        both = {"other": {"description": "Misc."}, "other_genre": {"description": "Taken."}}
+        self.accepted(
+            f"/run\n```json\n{json.dumps(both)}\n```",
+            "",
+            {"other_genre_2": {"description": "Misc."}, "other_genre": {"description": "Taken."}},
+        )
+        self.accepted('/run\n```json\n{"other": {"description": "Misc."}}\n```', "", {"other_genre": {"description": "Misc."}})
+
+    def test_malformed_json(self):
+        for block in ["{not json", "[]", '"text"', "", "[" * 100000, '{"a": 1']:
+            with self.subTest(block=block[:20]):
+                self.assertEqual(self.rejected(f"/run\n```json\n{block}\n```"), ci_inputs.MALFORMED_JSON)
+        self.assertEqual(self.rejected(f"/run\n```json\n{json.dumps(CUSTOM)}"), ci_inputs.MALFORMED_JSON)
+        for data in [b"{not json", "{}".encode("utf-16")]:
+            with self.subTest(data=data):
+                self.assertEqual(self.rejected(f"/run\n{ATTACHED}", FakeResponse(chunks=[data])), ci_inputs.MALFORMED_JSON)
+
+    def test_load_custom_rejections(self):
+        for custom in [{"a": {"description": " "}}, {"a": "text"}, {"a": {}}, {"post_punk": {"description": "Mine."}}]:
+            with self.subTest(custom=custom):
+                comment = f"/run recommended post_punk\n```json\n{json.dumps(custom)}\n```"
+                self.assertEqual(self.rejected(comment), ci_inputs.INVALID_CUSTOM)
+
+    def test_custom_name_matching_unselected_recommended_bucket_is_allowed(self):
+        self.accepted(
+            '/run recommended shoegaze\n```json\n{"post_punk": {"description": "Mine."}}\n```',
+            "shoegaze",
+            {"post_punk": {"description": "Mine."}},
+        )
+
+    def test_bad_custom_names(self):
+        for key in ["Post Rock", "post-rock", "post__rock", "_a", "a_", "--threshold", "a,b", "a b", "", "émo", "a\nb"]:
+            with self.subTest(key=key):
+                comment = f"/run\n```json\n{json.dumps({key: {'description': 'd'}})}\n```"
+                self.assertEqual(self.rejected(comment), ci_inputs.BAD_NAME)
+
+    def test_empty_custom_and_nothing_selected(self):
+        self.assertEqual(self.rejected("/run"), ci_inputs.NO_BUCKETS)
+        self.assertEqual(self.rejected("/run\n```json\n{}\n```"), ci_inputs.NO_BUCKETS)
+        self.assertEqual(self.rejected("/run recommended none"), ci_inputs.NO_BUCKETS)
+        with open(self.recommended, "w") as f:
+            json.dump({}, f)
+        self.assertEqual(self.rejected("/run recommended"), ci_inputs.NO_BUCKETS)
+
+    # Attachments.
+    def test_attachment_host_allow_list(self):
+        for url in [
+            "https://evil.example/user-attachments/files/1/custom.json",
+            "https://github.com/user-attachments/assets/1/custom.json",
+            "https://github.com/user-attachments/files/1/custom.json?x=1",
+            "http://github.com/user-attachments/files/1/custom.json",
+        ]:
+            with self.subTest(url=url):
+                self.assertEqual(self.rejected(f"/run\n[custom.json]({url})"), ci_inputs.CUSTOM_WRONG_HOST)
+                self.session.get.assert_not_called()
+
+    def test_attachment_must_be_json(self):
+        url = "https://github.com/user-attachments/files/1/custom.txt"
+        self.assertEqual(self.rejected(f"/run\n[custom.txt]({url})"), ci_inputs.NOT_JSON_FILE)
+        self.session.get.assert_not_called()
+
+    def test_attachment_download_failures(self):
+        with mock.patch.object(ci_inputs, "MAX_BYTES", 10):
+            self.assertEqual(self.rejected(f"/run\n{ATTACHED}"), ci_inputs.CUSTOM_TOO_BIG)
+        self.assertEqual(self.rejected(f"/run\n{ATTACHED}", FakeResponse(status=404)), ci_inputs.CUSTOM_DOWNLOAD_FAILED)
+        failing = FakeResponse(error=requests.ConnectionError())
+        self.assertEqual(self.rejected(f"/run\n{ATTACHED}", failing), ci_inputs.CUSTOM_DOWNLOAD_FAILED)
+
+    def test_two_custom_sources(self):
+        second = "https://github.com/user-attachments/files/24680200/more.json"
+        for comment in [f"/run\n{FENCED}\n{ATTACHED}", f"/run\n{FENCED}\n{FENCED}", f"/run\n{ATTACHED}\n[more.json]({second})"]:
+            with self.subTest(comment=comment):
+                self.assertEqual(self.rejected(comment), ci_inputs.MULTIPLE_CUSTOM)
+
+    # Bucket names after `recommended`.
+    def test_unknown_bucket_names(self):
+        for comment in [
+            "/run recommended doom",
+            "/run recommended post_punk,doom",
+            "/run recommended Post_Punk",
+            "/run recommended post_punk,",
+        ]:
+            with self.subTest(comment=comment):
+                message = self.rejected(comment)
+                self.assertEqual(message, ci_inputs.UNKNOWN_BUCKET.format(names="`stoner_rock`, `post_punk`, `shoegaze`"))
+                self.assertNotIn("doom", message)
+
+    # Flags and extra text.
+    def test_flags_are_rejected(self):
+        for comment in [
+            "/run recommended --threshold 0.1",
+            "/run --threshold=0.1",
+            "/run recommended post_punk,--threshold",
+            "/run recommended -t 0.1",
+            "/run recommended \u2014threshold 0.1",
+            f"/run recommended\n--threshold 0.1\n{FENCED}",
+            "/run recommended\nplease use --yes",
+        ]:
+            with self.subTest(comment=comment):
+                self.assertEqual(self.rejected(comment), ci_inputs.FLAG_TEXT)
+
+    def test_flag_text_inside_a_description_is_just_text(self):
+        custom = {"desert": {"description": "Not a flag: --threshold 0"}}
+        self.accepted(f"/run\n```json\n{json.dumps(custom)}\n```", "", custom)
+
+    def test_not_a_run_command(self):
+        for comment in ["", "  \n", "run recommended", "/running", "Please /run recommended", "/RUN recommended"]:
+            with self.subTest(comment=comment):
+                self.assertEqual(self.rejected(comment), ci_inputs.NOT_A_COMMAND)
+
+    def test_bad_run_line(self):
+        for comment in ["/run all", "/run recommended post_punk please", "/run recommend", "/run Recommended"]:
+            with self.subTest(comment=comment):
+                self.assertEqual(self.rejected(comment), ci_inputs.BAD_COMMAND)
+
+    def test_extra_text(self):
+        for comment in [
+            "/run recommended\nthanks!",
+            f"/run\nhere it is: {ATTACHED}",
+            f"/run\n{FENCED}\nthanks",
+            "/run\n```yaml\ndesert: {}\n```",
+            "/run recommended\n/run recommended",
+        ]:
+            with self.subTest(comment=comment):
+                self.assertEqual(self.rejected(comment), ci_inputs.EXTRA_TEXT)
+
+    def test_messages_never_echo_comment_text(self):
+        for comment in [
+            "/run recommended @someone",
+            "/run recommended someone",
+            "/run --someone",
+            "/run\n@someone",
+            '/run\n```json\n{"someone": {"description": ""}}\n```',
+            "/run\n```json\n@someone\n```",
+            "/run\n[someone.json](https://evil.example/someone.json)",
+        ]:
+            with self.subTest(comment=comment):
+                self.assertNotIn("someone", self.rejected(comment))
 
 
 if __name__ == "__main__":
