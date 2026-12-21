@@ -3,6 +3,7 @@
 import re
 
 from ..models import Enrichment, Group
+from ..names import clean_album, is_unknown_album, primary_artist
 from .decades import decade_stats
 from .jevresults import jev_record, summarize
 from .noise import noise_audit
@@ -146,6 +147,22 @@ def coverage_of(records: list[dict], clusters: list[dict]) -> dict:
     }
 
 
+def lastfm_names(albums: list[dict], songs: list[dict] | None) -> dict[str, dict[str, str]]:
+    """Display name -> the name Last.fm is asked for (primary artist, cleaned album), only where they differ; an unknown album maps to "" (no page).
+    The dashboard builds its Last.fm catalogue links from these; names missing here are linked as shown."""
+    artists = [a["artist"] for a in albums] + [s["artist"] for s in songs or []]
+    names: dict[str, dict[str, str]] = {"artist": {}, "album": {}}
+    for artist in artists:
+        lookup = primary_artist(artist)
+        if lookup != artist:
+            names["artist"][artist] = lookup
+    for a in albums:
+        album = "" if is_unknown_album(a["album"]) else clean_album(a["album"])
+        if album != a["album"]:
+            names["album"][a["album"]] = album
+    return names
+
+
 def song_rows_of(songs: list[dict] | None, albums: list[dict]) -> tuple[list[dict], bool]:
     """Compact per-song rows (index, title, song artist, album index); without `songs`, one row per album and a flag saying so."""
     if songs is None:
@@ -284,6 +301,7 @@ def analyze(pairs: list[tuple[Group, Enrichment]], jev_result: dict | None = Non
         **extra,
         "song_rows": song_rows,
         "song_rows_per_album": per_album,
+        "lastfm_names": lastfm_names(albums, songs),
         "albums": len(albums),
         "songs": total_songs,
         "tags": tag_stats,

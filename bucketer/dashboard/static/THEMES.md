@@ -8,3 +8,5 @@ Two visual modes share one DOM and one set of section scripts: **Monokai** (the 
 3. **Pure styling** -> that theme's stylesheet. `monokai.css` is frozen byte-for-byte (hash test); Aero lives in `style.css` + `aero/*.css`. The tab bar is in the original DOM position and only Aero's CSS pins it to the bottom.
 
 Keep the DOM in the original (Monokai) order; Aero relocates with CSS, never by moving markup. Monokai values in `themes.js` are copied from `main` before the redesign.
+
+Styling that is the same in every theme (the toggle button, the Last.fm catalogue links, which inherit each theme's text colour) lives in the shared `<style>` in `page.html`, so neither theme's stylesheet changes.

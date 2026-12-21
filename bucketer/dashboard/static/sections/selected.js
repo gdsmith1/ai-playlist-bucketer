@@ -40,7 +40,7 @@ else{const J=D.jev,recs=D.album_records,T=J.threshold,keys=J.buckets.map(b=>b.ke
   if(b.shared)body.append(el("div",{className:"sub",textContent:b.shared+" of these albums are also in another bucket"}));
   if(b.agreement){const a=b.agreement;body.append(el("div",{className:"ex",title:"Albums jev put here versus albums whose tags fit the suggested bucket of the same name.",
    textContent:"jev vs tag fit: "+a.both+" both · "+a.jev_only+" jev only · "+a.tags_only+" tags only ("+a.jev+" by jev, "+a.tags+" by tags)"}))}
-  body.append(b.top.length?lst("top by score: ",b.top.map(t=>t.artist+" - "+t.album+" ("+t.score.toFixed(2)+")"),3):el("div",{className:"ex",textContent:"top by score: none"}));
+  body.append(b.top.length?lst("top by score: ",b.top.map(t=>el("span",{},lfmPair(t.artist,t.album)," ("+t.score.toFixed(2)+")")),3):el("div",{className:"ex",textContent:"top by score: none"}));
   body.append(el("button",{className:"more",textContent:"Browse "+b.albums+" albums",onclick:()=>browse(b.key,recs.filter(r=>r.jev.matched.includes(b.key)).sort((x,y)=>y.jev.scores[b.key]-x.jev.scores[b.key]||y.songs-x.songs))}));
   mk(b.key,b.source,b.albums+" albums · "+b.songs+" songs",colorOf(b.key),body,b.source=="custom"?"custom":"")});
  {const body=el("div",{className:"more"},el("div",{className:"ex",textContent:"Albums that reached the threshold in no bucket."}),
@@ -77,12 +77,12 @@ else{const J=D.jev,recs=D.album_records,T=J.threshold,keys=J.buckets.map(b=>b.ke
 
  h2("What fell into other","Biggest albums and artists that reached no bucket, with their best-scoring bucket: a score just under "+T+" means a near-miss.");
  {const oth=recs.filter(isOther).sort((a,b)=>b.songs-a.songs);
-  const row=(cells)=>el("tr",{},...cells.map(v=>el("td",{textContent:v})));
+  const row=(cells)=>el("tr",{},...cells.map(v=>v instanceof Node?el("td",{},v):el("td",{textContent:v})));
   const tbl=(heads,body)=>el("div",{className:"scroll",style:"max-height:340px"},el("table",{},el("thead",{},el("tr",{},...heads.map(h=>el("th",{textContent:h})))),el("tbody",{},...body)));
-  sec.append(el("h3",{textContent:"Albums"}),tbl(["artist","album","songs","best bucket","score"],oth.slice(0,20).map(r=>{const[k,v]=best(r);return row([r.artist,r.album,r.songs,k,v.toFixed(2)])})));
+  sec.append(el("h3",{textContent:"Albums"}),tbl(["artist","album","songs","best bucket","score"],oth.slice(0,20).map(r=>{const[k,v]=best(r);return row([lfmArtist(r.artist),lfmAlbum(r.artist,r.album),r.songs,k,v.toFixed(2)])})));
   const by={};oth.forEach(r=>{const a=by[r.artist]||(by[r.artist]={artist:r.artist,albums:0,songs:0,top:r});a.albums++;a.songs+=r.songs;if(best(r)[1]>best(a.top)[1])a.top=r});
-  sec.append(el("h3",{textContent:"Artists"}),tbl(["artist","albums","songs","best bucket","score"],Object.values(by).sort((a,b)=>b.songs-a.songs).slice(0,15).map(a=>{const[k,v]=best(a.top);return row([a.artist,a.albums,a.songs,k,v.toFixed(2)])})))}
+  sec.append(el("h3",{textContent:"Artists"}),tbl(["artist","albums","songs","best bucket","score"],Object.values(by).sort((a,b)=>b.songs-a.songs).slice(0,15).map(a=>{const[k,v]=best(a.top);return row([lfmArtist(a.artist),a.albums,a.songs,k,v.toFixed(2)])})))}
 
  h2("Borderline albums",J.borderline.total+" album-bucket scores within "+J.borderline_below+" below the threshold"+(J.borderline.total>J.borderline.rows.length?" (top "+J.borderline.rows.length+" shown)":""));
- const body=el("tbody");J.borderline.rows.forEach(b=>body.append(el("tr",{},...[b.artist,b.album,b.bucket,b.score.toFixed(2)].map(v=>el("td",{textContent:v})))));
+ const body=el("tbody");J.borderline.rows.forEach(b=>body.append(el("tr",{},el("td",{},lfmArtist(b.artist)),el("td",{},lfmAlbum(b.artist,b.album)),...[b.bucket,b.score.toFixed(2)].map(v=>el("td",{textContent:v})))));
  sec.append(el("div",{className:"scroll",style:"max-height:320px"},el("table",{},el("thead",{},el("tr",{},...["artist","album","bucket","score"].map(h=>el("th",{textContent:h})))),body)))}}

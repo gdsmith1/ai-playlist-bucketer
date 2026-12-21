@@ -4,7 +4,8 @@
 <link rel="icon" href="data:,">
 <script>try{var t=localStorage.getItem("dashboard-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 /*THEME-STYLES*/
-<style>/* shared by every theme: the toggle, and the single rule that hides markup a theme does not own (data-theme-only="<theme>") */
+<style>/* shared by every theme: the toggle, the single rule that hides markup a theme does not own (data-theme-only="<theme>"), and Last.fm links (they take each theme's text colour) */
+a.lfm{color:inherit;text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:2px}a.lfm:hover,a.lfm:focus-visible{text-decoration-style:solid}
 html:not([data-theme="aero"]) [data-theme-only="aero"],html:not([data-theme="monokai"]) [data-theme-only="monokai"]{display:none!important}
 .themebtn{position:fixed;top:10px;right:12px;z-index:1000;padding:5px 12px;border-radius:14px;border:1px solid #888;background:rgba(40,40,40,.75);color:#fff;font:600 12px ui-monospace,Menlo,Consolas,monospace;cursor:pointer}.themebtn:hover,.themebtn:focus-visible{outline:2px solid #66d9ef}</style>
 </head><body>
