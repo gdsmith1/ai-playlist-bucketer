@@ -153,8 +153,9 @@ def lastfm_names(albums: list[dict], songs: list[dict] | None) -> dict[str, dict
     artists = [a["artist"] for a in albums] + [s["artist"] for s in songs or []]
     names: dict[str, dict[str, str]] = {"artist": {}, "album": {}}
     for artist in artists:
-        if primary_artist(artist) != artist:
-            names["artist"][artist] = primary_artist(artist)
+        lookup = primary_artist(artist)
+        if lookup != artist:
+            names["artist"][artist] = lookup
     for a in albums:
         album = "" if is_unknown_album(a["album"]) else clean_album(a["album"])
         if album != a["album"]:

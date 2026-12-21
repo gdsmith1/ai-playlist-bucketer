@@ -16,7 +16,7 @@ function lfm(text,artist,album){const href=lfmUrl(artist,album);if(!href)return 
  const a=el("a",{className:"lfm",href,target:"_blank",rel:"noopener noreferrer",textContent:text,title:(album==null?artist:artist+" - "+album)+" on Last.fm"});
  a.onclick=a.onkeydown=e=>e.stopPropagation();return a}
 const lfmArtist=name=>lfm(name,name),lfmAlbum=(artist,album)=>lfm(album,artist,album);
-const lfmArtists=(names,sep=", ")=>joined(names.map(lfmArtist),sep);
+const lfmArtists=names=>joined(names.map(lfmArtist),", ");
 const lfmPair=(artist,album)=>el("span",{},lfmArtist(artist)," - ",lfmAlbum(artist,album));
 function show(tag){const i=D.info[tag];const d=$("detail");d.style.display="block";d.replaceChildren(el("b",{},tag),i?el("span",{}," ("+i.reach.toLocaleString()+" listeners) "+i.summary):el("span",{className:"sub"}," no description on Last.fm"))}
 function art(url,title,cls){if(!url)return el("span",{className:"ph",textContent:"♪",title:title||"no cover on Last.fm"});
