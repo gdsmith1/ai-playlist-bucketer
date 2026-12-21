@@ -20,7 +20,7 @@ import json
 import os
 import re
 
-# Caps of a dry run (design #11, section 0.6). The workflow passes the same numbers to the CLI as --max-lastfm-calls and
+# Caps of a dry run. The workflow passes the same numbers to the CLI as --max-lastfm-calls and
 # --max-minutes; tests/test_ci_request.py checks that they match.
 MAX_LASTFM_CALLS = 8000
 MAX_MINUTES = 240
@@ -70,6 +70,7 @@ see the README section "Requesting a run" for the limits."""
 
 
 def write_output(name: str, value: str) -> None:
+    """Append `name=value` to $GITHUB_OUTPUT (no-op outside Actions). Shared by the stdlib-only and the networked CI helpers."""
     path = os.environ.get("GITHUB_OUTPUT")
     if path:
         with open(path, "a") as f:
