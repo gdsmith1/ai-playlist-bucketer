@@ -95,9 +95,14 @@ def predict_jev_tokens(texts: Iterable[str], buckets: dict) -> int:
     return math.ceil(sum(len(text) * JEV_TOKENS_PER_CHAR_TEXT + per_call_questions for text in texts))
 
 
+def jev_cost(input_tokens: int) -> float:
+    """US dollars jev bills for `input_tokens`."""
+    return input_tokens / 1_000_000 * JEV_USD_PER_MTOK_INPUT
+
+
 def predict_jev_cost(texts: Iterable[str], buckets: dict) -> float:
     """Predicted US dollars to score `texts` (the pending, uncached `format_for_jev` texts) against `buckets`."""
-    return predict_jev_tokens(texts, buckets) / 1_000_000 * JEV_USD_PER_MTOK_INPUT
+    return jev_cost(predict_jev_tokens(texts, buckets))
 
 
 def predict_lastfm_calls(albums: int = 0, artists: int = 0, tags: int = 0, similar_artists: int = 0, covers: int = 0) -> int:

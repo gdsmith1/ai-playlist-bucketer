@@ -7,9 +7,10 @@ still split the cell.
 """
 
 import os
+import re
 from dataclasses import dataclass, field
 
-from .estimates import JEV_USD_PER_MTOK_INPUT
+from .estimates import jev_cost
 from .jev import FALLBACK_BUCKET
 
 SUMMARY_PATH = "summary.md"
@@ -40,14 +41,6 @@ class RunFacts:
     stopped: str | None = None  # why the run ended early
 
 
-def longest_backtick_run(text: str) -> int:
-    longest = run = 0
-    for ch in text:
-        run = run + 1 if ch == "`" else 0
-        longest = max(longest, run)
-    return longest
-
-
 def code(text: object, limit: int = MAX_NAME_LEN) -> str:
     """`text` as one inline code span: whitespace collapsed to single spaces, invisible and control characters dropped, cut to
     `limit` characters. The fence is one backtick longer than any run inside, and padded with spaces when the text starts or
@@ -57,7 +50,7 @@ def code(text: object, limit: int = MAX_NAME_LEN) -> str:
         text = text[: limit - 1] + "…"
     if not text:
         return "(blank)"
-    fence = "`" * (longest_backtick_run(text) + 1)
+    fence = "`" * (max(map(len, re.findall("`+", text)), default=0) + 1)
     pad = " " if text[0] == "`" or text[-1] == "`" else ""
     return f"{fence}{pad}{text}{pad}{fence}"
 
@@ -87,7 +80,7 @@ def prediction_rows(facts: RunFacts) -> list[list[str]]:
         rows.append(["jev calls", f"{plan['pending']} ({plan['cached']} cached)"] + ([str(usage["call_count"])] if actual else []))
         if actual:
             rows.append(["jev input tokens", "", str(usage["input_tokens"])])
-        spent = usage["input_tokens"] / 1_000_000 * JEV_USD_PER_MTOK_INPUT
+        spent = jev_cost(usage["input_tokens"])
         rows.append(["jev cost", cost(plan["predicted_cost"])] + ([cost(spent)] if actual else []))
     predicted_calls = str(plan["lastfm_calls"]) if facts.lastfm_predicted else "not predicted"
     rows.append(["Last.fm calls", predicted_calls] + ([str(facts.lastfm_stats.get("calls", 0))] if actual else []))
