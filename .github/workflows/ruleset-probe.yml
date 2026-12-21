@@ -1,0 +1,26 @@
+name: ruleset-probe
+on: pull_request
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      TOKEN: ${{ github.token }}
+    steps:
+      - name: Push with GITHUB_TOKEN
+        run: |
+          set -u
+          git init -q probe && cd probe
+          git config user.name ruleset-probe
+          git config user.email ruleset-probe@users.noreply.github.com
+          git commit -q --allow-empty -m probe
+          url="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          echo "::group::push test/ruleset-probe (expect rejection)"
+          git push "$url" HEAD:refs/heads/test/ruleset-probe; blocked=$?
+          echo "::endgroup::"
+          echo "::group::push request/0-probe (expect success)"
+          git push "$url" HEAD:refs/heads/request/0-probe; allowed=$?
+          echo "::endgroup::"
+          echo "test/ruleset-probe exit=$blocked request/0-probe exit=$allowed"
+          [ "$blocked" -ne 0 ] && [ "$allowed" -eq 0 ]
