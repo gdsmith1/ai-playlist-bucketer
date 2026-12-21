@@ -1,0 +1,158 @@
+name: Daily TTL
+
+# Request TTL: once a day,
+#   - expire: closes open `bucket-request` issues with no activity (updated_at) for 7 days, with a comment, after
+#     cancelling their runs still waiting for approval;
+#   - cleanup: deletes the `request/<n>` and `request/<n>-run<k>` branches and the `lastfm-request-<n>` Actions cache of
+#     requests closed at least 7 days ago, then redeploys Pages (deploy-pages.yml) so their dashboards return 404.
+# The 7-day decisions live in bucketer/ci_ttl.py (tested offline); the steps here only call the API. Only integers and
+# timestamps from `gh api --jq` and names rebuilt from them by ci_ttl reach a shell command; run titles, which can be
+# issue titles, are written to a file and parsed in Python. No secrets, no inputs.
+#
+# Cancelling: the workflow token isn't a required reviewer, so it can't reject a pending deployment
+# (`pending_deployments` needs a reviewer); it cancels the run instead. The docs don't say whether cancel works on a run
+# that's waiting for approval, so a failed cancel is only a warning (the run would then exit on its own after approval,
+# because the request is closed). Runs are matched to requests by their run-name, so the request workflows must set
+# `run-name: request #<n>...` (see RUN_TITLE in ci_ttl.py).
+#
+# A schedule in a public repo is disabled after 60 days without repository activity; re-enable it with
+# `gh workflow enable ttl.yml`. `workflow_dispatch` is for manual tests; only the owner can start it.
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ttl
+  cancel-in-progress: false
+
+jobs:
+  expire:
+    if: github.event_name == 'schedule' || github.actor == github.repository_owner
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+      - name: Close inactive requests and cancel their waiting runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMENT: >-
+            This request had no activity for 7 days, so it has been closed and any of its runs still waiting for
+            approval were cancelled. Its dashboards and results stay online for about 7 more days and are then deleted.
+            To run again, open a new request.
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/ttl"
+          mkdir -p "$dir"
+          gh api --paginate "repos/${GH_REPO}/issues?state=open&labels=bucket-request&per_page=100" \
+            --jq '.[] | {number, updated_at, pull_request: (.pull_request != null)}' > "$dir/open.jsonl"
+          python -m bucketer.ci_ttl inactive "$dir/open.jsonl" > "$dir/expired.txt"
+          echo "Open requests: $(wc -l < "$dir/open.jsonl"), inactive for 7 days: $(wc -l < "$dir/expired.txt")" >> "$GITHUB_STEP_SUMMARY"
+          [ -s "$dir/expired.txt" ] || exit 0
+
+          gh api --paginate "repos/${GH_REPO}/actions/runs?status=waiting&per_page=100" \
+            --jq '.workflow_runs[] | {id, event, display_title}' > "$dir/waiting.jsonl"
+          python -m bucketer.ci_ttl waiting-runs "$dir/waiting.jsonl" "$dir/expired.txt" > "$dir/cancel.txt"
+          while read -r run number; do
+            if gh run cancel "$run" < /dev/null; then
+              echo "- cancelled run ${run} of #${number}" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::could not cancel run ${run} of #${number}"
+            fi
+          done < "$dir/cancel.txt"
+
+          while read -r number; do
+            gh issue close "$number" --reason "not planned" --comment "$COMMENT" < /dev/null
+            echo "- closed #${number}" >> "$GITHUB_STEP_SUMMARY"
+          done < "$dir/expired.txt"
+
+  cleanup:
+    if: github.event_name == 'schedule' || github.actor == github.repository_owner
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      # Branch deletion; the branch ruleset lets the workflow token write only request/** branches.
+      contents: write
+      # Cache list and delete.
+      actions: write
+      issues: read
+    outputs:
+      deleted: ${{ steps.delete.outputs.deleted }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+      - name: Delete branches and caches of requests closed 7 days ago
+        id: delete
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/ttl"
+          mkdir -p "$dir"
+          gh api --paginate "repos/${GH_REPO}/git/matching-refs/heads/request/" --jq '.[].ref' > "$dir/refs.txt"
+          gh cache list --key lastfm-request- --limit 1000 --json key --jq '.[].key' > "$dir/caches.txt"
+          python -m bucketer.ci_ttl numbers "$dir/refs.txt" "$dir/caches.txt" > "$dir/numbers.txt"
+
+          : > "$dir/issues.jsonl"
+          while read -r number; do
+            gh api "repos/${GH_REPO}/issues/${number}" --jq '{number, state, closed_at}' >> "$dir/issues.jsonl" < /dev/null \
+              || echo "::warning::could not read #${number}; keeping its branches and cache"
+          done < "$dir/numbers.txt"
+          python -m bucketer.ci_ttl cleanup "$dir/refs.txt" "$dir/caches.txt" "$dir/issues.jsonl" > "$dir/targets.txt"
+          echo "Requests with branches or caches: $(wc -l < "$dir/numbers.txt"), items to delete: $(wc -l < "$dir/targets.txt")" >> "$GITHUB_STEP_SUMMARY"
+
+          # Keep going past a failed delete so the deploy still runs for what was deleted; fail at the end instead.
+          deleted=false
+          errors=0
+          while read -r kind name; do
+            if [ "$kind" = branch ]; then
+              if gh api -X DELETE "repos/${GH_REPO}/git/refs/heads/${name}" < /dev/null; then
+                deleted=true
+                echo "- deleted branch ${name}" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::error::could not delete branch ${name}"
+                errors=$((errors + 1))
+              fi
+            else
+              if gh cache delete "$name" < /dev/null; then
+                echo "- deleted cache ${name}" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::warning::could not delete cache ${name} (it may have been evicted meanwhile)"
+              fi
+            fi
+          done < "$dir/targets.txt"
+          echo "deleted=${deleted}" >> "$GITHUB_OUTPUT"
+          echo "errors=${errors}" >> "$GITHUB_OUTPUT"
+
+      - name: Fail if a branch couldn't be deleted
+        if: steps.delete.outputs.errors != '0'
+        run: exit 1
+
+  deploy:
+    # Only when a branch was deleted: with nothing removed the site wouldn't change, so a daily no-op run doesn't add a
+    # Pages deployment. If this job fails, re-run it; any later request deploy also rebuilds the whole site.
+    needs: cleanup
+    if: ${{ !cancelled() && needs.cleanup.outputs.deleted == 'true' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy-pages.yml
