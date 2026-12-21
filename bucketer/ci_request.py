@@ -56,7 +56,7 @@ See `outcome` for the rules. A rejection is documented ("If a job is rejected, t
 `rejected` review in the approvals API); an expired approval is not: the gate is documented to wait at most 30 days and
 the run is capped at 35, and nothing says whether an expiry ends as `failure` or `cancelled` or whether the final job
 still runs at the 35-day cap. So it is inferred: the gated job never started a step, has no rejected review, and waited
-at least EXPIRED_AFTER. Whether a never-approved job reports zero steps is also inferred; a live rejection test (#32)
+at least EXPIRED_AFTER. Whether a never-approved job reports zero steps is also inferred; a live rejection test
 checks it, an expiry can't practically be tested.
 """
 
