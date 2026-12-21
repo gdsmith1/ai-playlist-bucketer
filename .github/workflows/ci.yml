@@ -22,7 +22,6 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
-      # Poetry from the hash-locked .github/tooling/poetry.txt (no pipx, no floating transitive deps).
       - run: .github/tooling/install-poetry.sh
       - run: poetry sync --no-interaction
       - run: poetry check --lock
@@ -48,7 +47,6 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      # Poetry from the hash-locked .github/tooling/poetry.txt (no pipx, no floating transitive deps).
       - run: .github/tooling/install-poetry.sh
       - run: poetry sync --no-interaction
       # Offline: Last.fm and the jev SDK are mocked, no secrets needed.
@@ -64,7 +62,6 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
-      # Poetry from the hash-locked .github/tooling/poetry.txt (no pipx, no floating transitive deps).
       - run: .github/tooling/install-poetry.sh
       - run: poetry sync --no-interaction
       - run: poetry run pip-audit --strict --skip-editable --progress-spinner off
@@ -82,7 +79,6 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
-      # Poetry from the hash-locked .github/tooling/poetry.txt (no pipx, no floating transitive deps).
       - run: .github/tooling/install-poetry.sh
       - run: poetry sync --no-interaction
       - run: poetry run cz check --rev-range "${BASE_SHA}..${HEAD_SHA}"
