@@ -26,6 +26,7 @@ from .formatting import coverage_stats, format_for_jev, format_run_stats
 from .jev import FALLBACK_BUCKET, JevClient, cached_checker
 from .lastfm import LASTFM_CACHE_PATH, LastfmClient
 from .pipeline import assign_to_buckets, group_rows, load_rows, matching_buckets, write_buckets
+from .summary import RunFacts, exit_reason, write_summary
 
 JEV_CACHE_PATH = "jev_cache.json"
 PLAN_PATH = "plan.json"
@@ -161,18 +162,47 @@ def main(argv=None) -> None:
     header, lines = load_rows(args.csv_path, args.limit, args.sample, args.seed)
     groups = group_rows(lines)
     limits = cap_limits(args)
+    mode = "plan" if plan_mode else "dry run" if args.dry_run else "real run"
+    facts = RunFacts(mode=mode, songs=len(lines), albums=len(groups), lastfm_stats=lastfm.stats, threshold=args.threshold)
 
     # Last.fm caps are checked against a prediction before the first Last.fm request. Plan mode sends no requests and
     # checks every cap against its own plan at the end. Without these caps there is no prediction pass.
     predicted_lastfm = 0
-    if not plan_mode and (limits["--max-lastfm-calls"] is not None or limits["--max-minutes"] is not None):
+    facts.lastfm_predicted = plan_mode or limits["--max-lastfm-calls"] is not None or limits["--max-minutes"] is not None
+    if not plan_mode and facts.lastfm_predicted:
         predicted_lastfm = predict_fetch(args, groups, lines)
-        lastfm_plan = predict_plan(len(groups), [], {}, lastfm_calls=predicted_lastfm)
-        print(f"Last.fm: {predicted_lastfm} call(s) predicted, about {lastfm_plan['predicted_minutes']:.1f} min")
-        check_caps(lastfm_plan, limits, "Nothing was sent to Last.fm or jev.")
+        facts.plan = predict_plan(len(groups), [], {}, lastfm_calls=predicted_lastfm)
+        print(f"Last.fm: {predicted_lastfm} call(s) predicted, about {facts.plan['predicted_minutes']:.1f} min")
+        check_caps(facts.plan, limits, "Nothing was sent to Last.fm or jev.")
 
     run_dir = make_run_dir(args.run_dir)
     started = time.monotonic()
+    # summary.md is written however the run ends; an early exit is reported in it, then re-raised.
+    try:
+        run(args, run_dir, lastfm, header, lines, groups, limits, predicted_lastfm, facts)
+    except BaseException as exc:
+        facts.stopped = exit_reason(exc)
+        raise
+    finally:
+        facts.elapsed = time.monotonic() - started
+        print(f"summary: {write_summary(run_dir, facts)}")
+
+    print()
+    print(f"run folder: {run_dir}")
+    print(f"songs processed: {facts.songs}  albums scored: {facts.albums}")
+    print(format_run_stats(facts.coverage, lastfm.stats, facts.elapsed))
+    for key, count in (facts.bucket_songs or {}).items():
+        if count:
+            print(f"  {key}: {count}")
+    if facts.jev_usage:
+        print(f"jev calls: {facts.jev_usage['call_count']}")
+        print(f"jev input_tokens: {facts.jev_usage['input_tokens']}")
+        print(f"jev output_tokens: {facts.jev_usage['output_tokens']}")
+
+
+def run(args, run_dir, lastfm, header, lines, groups, limits, predicted_lastfm, facts: RunFacts) -> None:
+    """Everything after the run folder exists: both passes and the output files. Records what it learns in `facts`."""
+    plan_mode = facts.mode == "plan"
 
     # Pass 1: fetch Last.fm for every album.
     enrichments = []
@@ -182,6 +212,8 @@ def main(argv=None) -> None:
         lastfm.flush()
         enrichments.append(enrichment)
     texts = [format_for_jev(g.artist, g.album, g.release_date, e) for g, e in zip(groups, enrichments)]
+    facts.coverage = coverage_stats(enrichments)
+    facts.untagged = [(g.artist, g.album) for g, e in zip(groups, enrichments) if not (e.album_tags or e.artist_tags)]
 
     dashboard_path = None
     if not args.no_dashboard:
@@ -190,6 +222,7 @@ def main(argv=None) -> None:
 
     suggested = suggest_buckets(analyze(list(zip(groups, enrichments)))["clusters"])
     recommended_path = write_recommended(run_dir, suggested)
+    facts.recommended = len(suggested)
     if dashboard_path:
         print(f"dashboard: {dashboard_path}")
     print(f"recommended buckets: {recommended_path}")
@@ -202,7 +235,7 @@ def main(argv=None) -> None:
         # Only an explicit --select none without --buckets may choose nothing: the Last.fm-only prediction made before
         # any buckets exist. Anything else that resolves to no buckets (e.g. --select all with no suggestions) exits.
         before_buckets = select.strip().lower() == "none" and args.buckets is None
-        buckets = choose_buckets(suggested, select, args.buckets, run_dir, allow_empty=before_buckets)
+        buckets = facts.buckets = choose_buckets(suggested, select, args.buckets, run_dir, allow_empty=before_buckets)
         if buckets:
             print(f"selected buckets: {write_selected(run_dir, buckets)}")
         # Albums missing from the Last.fm cache have no final jev text yet: each counts as a pending call.
@@ -210,17 +243,18 @@ def main(argv=None) -> None:
         known = [text for text, ok in zip(texts, fetched) if ok]
         pending = pending_texts(known, cached_checker(buckets, args.jev_cache, args.refresh_jev)) if buckets else []
         lastfm_calls = predict_lastfm(lastfm, args.similar, not args.no_dashboard)
-        plan = predict_plan(len(groups), pending, buckets, unfetched=fetched.count(False), lastfm_calls=lastfm_calls)
+        plan = facts.plan = predict_plan(len(groups), pending, buckets, unfetched=fetched.count(False), lastfm_calls=lastfm_calls)
         print(f"plan: {write_run_json(run_dir, PLAN_PATH, plan)}")
         print(f"jev: {plan['pending']} call(s) for {plan['albums']} album(s), Last.fm: {plan['lastfm_calls']} call(s); {format_plan(plan)}")
         check_caps(plan, limits, "Plan mode sends nothing.")
     elif not args.dry_run:
-        buckets = choose_buckets(suggested, args.select, args.buckets, run_dir)
+        buckets = facts.buckets = choose_buckets(suggested, args.select, args.buckets, run_dir)
         print(f"selected buckets: {write_selected(run_dir, buckets)}")
         jev = JevClient(buckets, cache_path=args.jev_cache, refresh=args.refresh_jev)
+        facts.jev_usage = jev.usage
         pending = pending_texts(texts, jev.is_cached)
         # The whole run's prediction, as plan mode makes it: the Last.fm calls predicted above (0 without a Last.fm cap) plus jev.
-        plan = predict_plan(len(texts), pending, buckets, lastfm_calls=predicted_lastfm)
+        plan = facts.plan = predict_plan(len(texts), pending, buckets, lastfm_calls=predicted_lastfm)
         check_caps(plan, limits, "Nothing was sent to jev.")
         confirm_spend(plan, pending, len(buckets), args.yes)
 
@@ -244,15 +278,5 @@ def main(argv=None) -> None:
 
     bucket_lines = assign_to_buckets(lines, destinations, buckets)
     write_buckets(run_dir, header, bucket_lines)
-
-    print()
-    print(f"run folder: {run_dir}")
-    print(f"songs processed: {len(lines)}  albums scored: {len(groups)}")
-    print(format_run_stats(coverage_stats(enrichments), lastfm.stats, time.monotonic() - started))
-    for key, matched_lines in bucket_lines.items():
-        if matched_lines:
-            print(f"  {key}: {len(matched_lines)}")
     if jev:
-        print(f"jev calls: {jev.usage['call_count']}")
-        print(f"jev input_tokens: {jev.usage['input_tokens']}")
-        print(f"jev output_tokens: {jev.usage['output_tokens']}")
+        facts.bucket_songs = {key: len(matched_lines) for key, matched_lines in bucket_lines.items()}
