@@ -42,6 +42,7 @@ from dataclasses import dataclass
 import requests
 
 from .checkpoint import bucket_key, load_custom, parse_select
+from .ci_request import write_output
 from .jev import FALLBACK_BUCKET
 from .pipeline import SPOTLISTR_COLUMNS, PlaylistError, split_lines
 
@@ -187,13 +188,6 @@ def validate_csv(data: bytes) -> str:
     if not rows:
         raise Rejected(NO_ROWS)
     return text
-
-
-def write_output(name: str, value: str) -> None:
-    path = os.environ.get("GITHUB_OUTPUT")
-    if path:
-        with open(path, "a") as f:
-            f.write(f"{name}={value}\n")
 
 
 @dataclass

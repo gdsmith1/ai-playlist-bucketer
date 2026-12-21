@@ -1,0 +1,294 @@
+name: Dry-run request
+
+# A new bucket request (issue opened from .github/ISSUE_TEMPLATE/bucket-request.yml, label `bucket-request`):
+#   check    no secrets: validates the uploaded CSV (bucketer.ci_inputs), predicts the dry run with the key-less CLI plan
+#            mode, refuses it over the caps or when 10 dashboards are live (bucketer.ci_request), comments, and closes
+#            the issue when refused. The checked CSV goes to the next job as artifact "playlist", so editing the issue
+#            afterwards can't swap it.
+#   dry-run  environment `lastfm` (waits for the owner's approval, then gets LASTFM_API_KEY): exits if the issue was closed
+#            meanwhile, runs the dry run with the same caps, saves its Last.fm cache in the Actions cache as
+#            `lastfm-request-<n>` (never in an artifact or a branch: Last.fm terms) and uploads the run folder.
+#   publish  publish.yml commits the run folder to `request/<n>`; deploy: deploy-pages.yml redeploys Pages.
+#   comment  posts the dashboard URL, recommended buckets, Run command syntax and summary.md (bucketer.ci_request).
+#
+# Security: the default token is read-only and every job declares its own permissions. Requester text (the issue body)
+# reaches only ci_inputs, through `env:`; titles and usernames are never used, and only the issue number appears in
+# expressions. The bucketer prints playlist names to the log, so its steps run between ::stop-commands:: markers and
+# no workflow command in the playlist is honoured. Comments are built from fixed text, numbers, summary.md (escaped by
+# bucketer.summary) and recommended_buckets.json in a fence it can't close.
+#
+# Cache: `issues` runs only get read access to the default branch's caches, so the dry-run job (and only it) declares
+# `cache-mode: write`. The docs warn that this brings cache-poisoning risk back on a low-trust trigger; here the key is
+# per request, the entry is only ever read as data (a Last.fm JSON cache, never executed), and Python comes only from
+# poetry.lock. A save without write access is skipped silently, so the job checks that the entry exists afterwards.
+#
+# run-name must start with "request #<n>": ttl.yml matches waiting runs to requests by it (RUN_TITLE in ci_ttl.py).
+
+run-name: >-
+  ${{ contains(github.event.issue.labels.*.name, 'bucket-request')
+  && format('request #{0} dry run', github.event.issue.number) || 'not a bucket request' }}
+
+on:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  check:
+    if: contains(github.event.issue.labels.*.name, 'bucket-request')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    cache-mode: none
+    outputs:
+      accepted: ${{ steps.decide.outputs.accepted }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+      - run: .github/tooling/install-poetry.sh
+      - run: poetry sync --no-interaction --only main
+
+      - name: Fetch and validate the playlist CSV
+        id: inputs
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/request"
+          poetry run python -m bucketer.ci_inputs request \
+            --csv "$RUNNER_TEMP/request/playlist.csv" --message "$RUNNER_TEMP/request/message.md"
+
+      - name: Predict the dry run (no keys, no network)
+        if: steps.inputs.outputs.accepted == 'true'
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/request"
+          token=$(python -c 'import secrets; print(secrets.token_hex(16))')
+          echo "::stop-commands::${token}"
+          status=0
+          poetry run python -m bucketer "$dir/playlist.csv" --dry-run --select none --similar \
+            --run-dir "$dir/plan" --lastfm-cache "$dir/cache/lastfm.json" || status=$?
+          echo "::${token}::"
+          exit "$status"
+
+      - name: Check the caps and live dashboards
+        id: decide
+        if: steps.inputs.outputs.accepted == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/request"
+          gh api --paginate "repos/${GH_REPO}/git/matching-refs/heads/request/" --jq '.[].ref' > "$dir/refs.txt"
+          python -m bucketer.ci_request check --plan "$dir/plan/plan.json" --refs "$dir/refs.txt" --message "$dir/message.md"
+
+      - name: Comment, and close the request if refused
+        if: always() && steps.inputs.outputs.accepted != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          VALID: ${{ steps.inputs.outputs.accepted }}
+          ACCEPTED: ${{ steps.decide.outputs.accepted }}
+        run: |
+          set -euo pipefail
+          message="$RUNNER_TEMP/request/message.md"
+          if [ "$VALID" = true ] && [ -z "$ACCEPTED" ]; then
+            exit 1  # the prediction or the check failed; the job already shows it
+          fi
+          gh issue comment "$NUMBER" --body-file "$message"
+          if [ "$ACCEPTED" != true ]; then
+            gh issue close "$NUMBER" --reason "not planned"
+          fi
+          cat "$message" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the checked CSV for the dry run
+        if: steps.decide.outputs.accepted == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: playlist
+          path: ${{ runner.temp }}/request/playlist.csv
+          if-no-files-found: error
+          # The dry run may wait up to 30 days for approval (the environment gate's limit).
+          retention-days: 30
+
+  dry-run:
+    needs: check
+    if: needs.check.outputs.accepted == 'true'
+    runs-on: ubuntu-26.04
+    # The CLI refuses a run predicted over 240 minutes before its first request; this leaves room for a slow prediction.
+    timeout-minutes: 330
+    environment: lastfm
+    permissions:
+      contents: read
+      issues: read
+      # gh cache list, to check the cache was saved.
+      actions: read
+    cache-mode: write
+    concurrency:
+      group: lastfm
+      queue: max
+    outputs:
+      done: ${{ steps.upload.outputs.artifact-id != '' }}
+    env:
+      NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - name: Stop if the request was closed while waiting
+        id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          state=$(gh issue view "$NUMBER" --json state --jq .state)
+          if [ "$state" = OPEN ]; then
+            echo "open=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "open=false" >> "$GITHUB_OUTPUT"
+            echo "Request #${NUMBER} was closed while waiting for approval; nothing was run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - if: steps.open.outputs.open == 'true'
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.open.outputs.open == 'true'
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+      - if: steps.open.outputs.open == 'true'
+        run: .github/tooling/install-poetry.sh
+      - if: steps.open.outputs.open == 'true'
+        run: poetry sync --no-interaction --only main
+
+      - if: steps.open.outputs.open == 'true'
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: playlist
+          path: ${{ runner.temp }}/request
+
+      # Only on a re-run: an earlier attempt's saved cache, so its Last.fm calls aren't made twice. Exact key only.
+      - name: Restore this request's Last.fm cache
+        id: restore
+        if: steps.open.outputs.open == 'true'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: cache/lastfm.json
+          key: lastfm-request-${{ github.event.issue.number }}
+
+      - name: Dry run
+        if: steps.open.outputs.open == 'true'
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+        run: |
+          set -euo pipefail
+          token=$(python -c 'import secrets; print(secrets.token_hex(16))')
+          echo "::stop-commands::${token}"
+          status=0
+          poetry run python -m bucketer "$RUNNER_TEMP/request/playlist.csv" --dry-run --similar \
+            --run-dir out --lastfm-cache cache/lastfm.json --max-lastfm-calls 8000 --max-minutes 240 || status=$?
+          echo "::${token}::"
+          exit "$status"
+
+      - name: Step summary
+        if: always() && steps.open.outputs.open == 'true' && hashFiles('out/summary.md') != ''
+        run: cat out/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save this request's Last.fm cache
+        if: steps.open.outputs.open == 'true' && steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: cache/lastfm.json
+          key: lastfm-request-${{ github.event.issue.number }}
+
+      - name: Check the cache was saved
+        if: steps.open.outputs.open == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          found=$(gh cache list --key "lastfm-request-${NUMBER}" --limit 100 --json key \
+            --jq "[.[] | select(.key == \"lastfm-request-${NUMBER}\")] | length")
+          if [ "$found" = 0 ]; then
+            echo "::warning::cache lastfm-request-${NUMBER} was not saved; a Run command will predict a Last.fm refetch"
+          else
+            echo "Saved Actions cache lastfm-request-${NUMBER}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check the run folder holds no Last.fm cache
+        if: steps.open.outputs.open == 'true'
+        run: |
+          set -euo pipefail
+          bad=$(find out -iname '*lastfm*' -o -iname '*cache*')
+          [ -z "$bad" ] || { echo "::error::run folder has cache files"; echo "$bad"; exit 1; }
+
+      - name: Upload the run folder
+        id: upload
+        if: steps.open.outputs.open == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: run-folder
+          path: out/
+          if-no-files-found: error
+          retention-days: 1
+          # A re-run of this job replaces the earlier attempt's folder.
+          overwrite: true
+
+  publish:
+    needs: dry-run
+    if: needs.dry-run.outputs.done == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      issue-number: ${{ github.event.issue.number }}
+      run-index: 0
+
+  deploy:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy-pages.yml
+
+  comment:
+    needs: deploy
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    cache-mode: none
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: run-folder
+          path: ${{ runner.temp }}/run-folder
+      - name: Comment the dashboard and recommended buckets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          SITE_URL: ${{ needs.deploy.outputs.page-url }}
+        run: |
+          set -euo pipefail
+          comment="$RUNNER_TEMP/comment.md"
+          python -m bucketer.ci_request comment --run-dir "$RUNNER_TEMP/run-folder" --issue "$NUMBER" \
+            --site-url "$SITE_URL" --output "$comment"
+          gh issue comment "$NUMBER" --body-file "$comment"
+          cat "$comment" >> "$GITHUB_STEP_SUMMARY"

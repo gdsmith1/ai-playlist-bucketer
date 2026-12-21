@@ -87,7 +87,7 @@ Every run folder (`runs/<timestamp>/`, or `--run-dir`) also gets `summary.md`, a
 
 ## Requesting a run (coming soon)
 
-> **Not live yet.** The request form exists, but the workflows that answer it are still being built, so a request opened now gets no reply. This section describes how it will work.
+> **Partly live.** Opening a request runs the check and, once the owner approves, the dry run (steps 1 to 3). Run commands (step 4) aren't answered yet; that workflow is still being built.
 
 You can have your playlist bucketed without cloning the repo or holding API keys, by opening a request on GitHub. **Everything is public:** the CSV you upload is attached to a public issue, and your dashboards, bucket files and result CSVs are published on this repo's GitHub Pages site and in public `request/*` branches until about a week after the request closes.
 
