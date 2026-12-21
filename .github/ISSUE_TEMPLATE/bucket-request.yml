@@ -1,0 +1,28 @@
+name: Bucket request
+description: Upload a Spotlistr playlist CSV to get a genre dashboard and, after you pick buckets, per-bucket CSVs.
+title: "Bucket request: "
+labels: [bucket-request]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Export your playlist from [Spotlistr](https://www.spotlistr.com/) and upload the CSV unchanged (UTF-8, at most 5 MB).
+        The owner approves every run. After the dry run you get a dashboard link and can reply with a `/run` command;
+        see the README section "Requesting a run" for the commands, limits and how long results stay online.
+        Editing this issue later doesn't start a new check: to use a different playlist, open a new request.
+  # The label must stay exactly "Playlist CSV": bucketer/ci_inputs.py (UPLOAD_LABEL) finds the upload under that heading.
+  - type: upload
+    id: playlist
+    attributes:
+      label: Playlist CSV
+      description: The CSV exported from Spotlistr, one file.
+    validations:
+      required: true
+      accept: ".csv"
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Consent
+      options:
+        - label: Your playlist, dashboards and results are public on GitHub Pages until about a week after this request closes.
+          required: true

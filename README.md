@@ -81,6 +81,39 @@ Tags are cleaned (personal/listening-state tags like favourites, owned, seen liv
 - Album covers on the dashboard come from Last.fm `album.getInfo` (one call per album, stored as `cover` on the `album` cache entry; `""` = Last.fm has none). The page links the Last.fm image URLs, so covers need internet to display; a ♪ placeholder shows when there is none or the image fails to load.
 - Tag descriptions on the dashboard come from Last.fm `tag.getInfo` for the top ~40 tags, cached in the `tag` section of `lastfm_cache.json`. `tag.getSimilar` returns nothing in practice, so suggested buckets come from tag co-occurrence in your own playlist.
 - Last.fm responses are cached in `lastfm_cache.json` (~2 req/s); `jev` scores in `jev_cache.json`, keyed by the exact state text plus a fingerprint of the bucket questions (keys, descriptions, `not_for`, levels), so editing a bucket re-scores instead of reusing stale scores (old entries stay in the file). Entries from before fingerprints existed are adopted automatically when their bucket keys match the current ones. Delete a file, or use the matching `--refresh-*` flag, to force a refresh.
+
+## Requesting a run (coming soon)
+
+> **Not live yet.** The request form exists, but the workflows that answer it are still being built, so a request opened now gets no reply. This section describes how it will work.
+
+You can have your playlist bucketed without cloning the repo or holding API keys, by opening a request on GitHub. **Everything is public:** the CSV you upload is attached to a public issue, and your dashboards, bucket files and result CSVs are published on this repo's GitHub Pages site and in public `request/*` branches until about a week after the request closes.
+
+1. Export your playlist from [Spotlistr](https://www.spotlistr.com/) as CSV and keep the file unchanged (UTF-8, at most 5 MB, the Spotlistr header and at least one song).
+2. Open a [new issue](../../issues/new/choose), choose **Bucket request**, upload the CSV under **Playlist CSV**, tick the consent box and submit. Editing the issue afterwards changes nothing; to use a different playlist, open a new request.
+3. A check validates the CSV and predicts the Last.fm calls and duration of a dry run. The owner approves every run; once the dry run is done the bot comments a link to your dashboard (`https://gdsmith1.github.io/jev-playlist-bucketer/request/<n>/dashboard.html`) and the recommended buckets.
+4. Reply with a Run command to score the albums with `jev`. The bot comments the predicted cost and duration and the run waits for the owner's approval; when it's done you get a link to the updated dashboard and one CSV per bucket. The request stays open for more runs.
+
+**Run commands.** Only comments by the requester or the owner count, each new comment starts a new plan, and editing a comment does nothing.
+
+| Comment | Buckets scored |
+|---|---|
+| `/run recommended` | every recommended bucket |
+| `/run recommended a,b` | the listed recommended buckets (names from the dashboard, comma-separated) |
+| `/run` plus custom buckets | your own buckets |
+| `/run recommended a,b` plus custom buckets | both |
+
+- The `/run` line must come first. Custom buckets are either one attached `.json` file (the attachment link alone on its line) or one fenced ```` ```json ```` block, shaped like `{"bucket_name": {"description": "..."}}`. Any other text in the comment gets it rejected.
+- Custom bucket names may only use lowercase letters and digits joined by single underscores (`post_rock`); every bucket needs a non-empty description and can't reuse the name of a recommended bucket you selected. A bucket named `other` is renamed `other_genre`.
+- Options can't be set: the threshold stays at 0.8, and comments containing flags such as `--threshold` are rejected.
+
+**Limits.**
+- A dry run is refused over 8,000 Last.fm calls or 4 hours.
+- A real run is refused over $1.00 of predicted `jev` cost or 4 hours, and can't spend more than the plan the owner approved.
+- At most 3 real runs per requester across their open requests.
+- At most 10 dashboards live at once; new requests are refused until one expires.
+
+**Expiry.** A request with no activity for 7 days is closed (runs still waiting for approval are cancelled). About 7 days after a request closes, its branches and dashboards are deleted.
+
 ## Development
 
 - Run the tests with `poetry run python -m unittest discover tests`; lint with `poetry run ruff check . --exclude .claude` and `poetry run ruff format --check . --exclude .claude` (ruff is a dev dependency installed by `poetry install`; `poetry run ruff format . --exclude .claude` fixes formatting).
