@@ -35,7 +35,7 @@ class EndToEndTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def run_main(self, *extra, scores=None, select="all", yes=True, prep=None):
+    def run_main(self, *extra, scores=None, select="all", yes=True, prep=None, fetch=None):
         extra = (*(("--select", select) if select else ()), *(("--yes",) if yes else ()), *extra)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -49,10 +49,18 @@ class EndToEndTest(unittest.TestCase):
         self.lastfm = fake_lastfm = mock.Mock(stats={"calls": 0, "cache_hits": 0, "errors": 0})
         fake_lastfm.missing = {kind: set() for kind in ("album", "artist", "tag", "cover", "similar")}
         fake_lastfm.fetch.return_value = Enrichment(artist_tags=[{"name": "stoner rock", "count": 100}])
+        if fetch:
+            fake_lastfm.fetch.side_effect = fetch
         fake_lastfm.tag_info.return_value = {"summary": "Heavy.", "reach": 5, "taggings": 9}
         fake_jev = mock.Mock(usage={"input_tokens": 0, "output_tokens": 0, "call_count": 0})
         fake_jev.is_cached.return_value = False
-        fake_jev.score.side_effect = lambda text, label: (scores or {})[label]
+
+        def fake_score(text, label):
+            fake_jev.usage["call_count"] += 1
+            fake_jev.usage["input_tokens"] += 100
+            return (scores or {})[label]
+
+        fake_jev.score.side_effect = fake_score
         with (
             mock.patch.object(cli, "load_dotenv"),
             mock.patch.object(cli, "LastfmClient", return_value=fake_lastfm) as self.lastfm_cls,
@@ -73,7 +81,7 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(jev.score.call_count, 2)
         self.assertEqual(
             sorted(os.listdir(run_dir)),
-            ["dashboard.html", "other.csv", "recommended_buckets.json", "selected_buckets.json", "stoner_rock.csv"],
+            ["dashboard.html", "other.csv", "recommended_buckets.json", "selected_buckets.json", "stoner_rock.csv", "summary.md"],
         )
         self.assertEqual(self.read(run_dir, "stoner_rock.csv"), [HEADER, *ROWS[:2]])
         self.assertEqual(self.read(run_dir, "other.csv"), [HEADER, ROWS[2]])
@@ -81,7 +89,7 @@ class EndToEndTest(unittest.TestCase):
     def test_dry_run_never_scores_and_writes_nothing(self):
         jev, run_dir = self.run_main("--dry-run", select=None)
         jev.score.assert_not_called()
-        self.assertEqual(sorted(os.listdir(run_dir)), ["dashboard.html", "recommended_buckets.json"])
+        self.assertEqual(sorted(os.listdir(run_dir)), ["dashboard.html", "recommended_buckets.json", "summary.md"])
         self.assertFalse(self.lastfm_cls.call_args.kwargs["offline"])
 
     def test_dry_run_never_builds_jev_client(self):
@@ -106,7 +114,7 @@ class EndToEndTest(unittest.TestCase):
     def test_dry_run_no_dashboard_writes_nothing(self):
         jev, run_dir = self.run_main("--dry-run", "--no-dashboard", select=None)
         jev.score.assert_not_called()
-        self.assertEqual(os.listdir(run_dir), ["recommended_buckets.json"])
+        self.assertEqual(sorted(os.listdir(run_dir)), ["recommended_buckets.json", "summary.md"])
         with open(os.path.join(run_dir, "recommended_buckets.json")) as f:
             self.assertEqual(list(json.load(f)), ["stoner_rock"])
 
@@ -174,13 +182,13 @@ class EndToEndTest(unittest.TestCase):
     def test_run_dir_and_lastfm_cache_flags(self):
         _, run_dir = self.run_main("--dry-run", "--run-dir", "out", "--lastfm-cache", "cache/lastfm.json", "--refresh-lastfm", select=None)
         self.assertEqual(run_dir, "out")
-        self.assertEqual(sorted(os.listdir("out")), ["dashboard.html", "recommended_buckets.json"])
+        self.assertEqual(sorted(os.listdir("out")), ["dashboard.html", "recommended_buckets.json", "summary.md"])
         self.assertFalse(os.path.exists("runs"))
         self.assertEqual(self.lastfm_cls.call_args.kwargs, {"cache_path": "cache/lastfm.json", "refresh": True, "offline": False})
 
     def test_run_dir_may_be_an_existing_empty_folder(self):
         _, run_dir = self.run_main("--dry-run", "--no-dashboard", "--run-dir", "out", select=None, prep=lambda: os.mkdir("out"))
-        self.assertEqual(os.listdir(run_dir), ["recommended_buckets.json"])
+        self.assertEqual(sorted(os.listdir(run_dir)), ["recommended_buckets.json", "summary.md"])
 
     def test_run_dir_not_empty_fails_before_lastfm(self):
         def prep():
@@ -195,6 +203,53 @@ class EndToEndTest(unittest.TestCase):
     def test_run_dir_that_is_a_file_fails(self):
         with self.assertRaisesRegex(SystemExit, "not an empty folder"):
             self.run_main("--dry-run", "--run-dir", "p.csv")
+
+    # -- summary.md -------------------------------------------------------------------------------
+
+    def test_real_run_summary_has_songs_per_bucket_and_jev_usage(self):
+        _, run_dir = self.run_main(scores={"kyuss|wretch": {"stoner_rock": 2}, "sleep|dopesmoker": {"stoner_rock": 0}})
+        summary = read_summary(run_dir)
+        self.assertTrue(summary.startswith("## Real run: 3 songs, 2 albums\n\n- Last.fm tags: 2/2 albums"))
+        self.assertIn("- Selected buckets (1): `stoner_rock`\n", summary)
+        self.assertIn("| jev calls | 2 (0 cached) | 2 |\n| jev input tokens |  | 200 |\n", summary)
+        self.assertIn("| Last.fm calls | not predicted | 0 |\n", summary)  # no Last.fm cap, so no Last.fm prediction
+        self.assertIn("- `stoner_rock`: 2\n- `other`: 1\n", summary)
+        self.assertNotIn("Stopped early", summary)
+
+    def test_dry_run_summary_lists_albums_without_tags(self):
+        def fetch(artist, album, similar=False):
+            return Enrichment() if artist == "Sleep" else Enrichment(artist_tags=[{"name": "stoner rock", "count": 100}])
+
+        _, run_dir = self.run_main("--dry-run", "--no-dashboard", select=None, fetch=fetch)
+        summary = read_summary(run_dir)
+        self.assertTrue(summary.startswith("## Dry run: 3 songs, 2 albums\n\n- Last.fm tags: 1/2 albums"))
+        self.assertIn("### Albums with no Last.fm tags (1)\n\n- `Sleep - Dopesmoker`\n", summary)
+        self.assertNotIn("Prediction", summary)
+        self.assertNotIn("Selected buckets", summary)
+
+    def test_declined_confirmation_still_writes_summary(self):
+        with (
+            mock.patch("bucketer.checkpoint.interactive", return_value=True),
+            mock.patch("bucketer.checkpoint.ask_confirm", return_value=False),
+            self.assertRaises(SystemExit),
+        ):
+            self.run_main(yes=False)
+        summary = read_summary(os.path.join("runs", os.listdir("runs")[0]))
+        self.assertIn("\n**Stopped early:** `Not confirmed. Nothing was sent to jev.`\n", summary)
+        self.assertIn("| jev calls | 2 (0 cached) | 0 |\n", summary)
+        self.assertNotIn("Songs per bucket", summary)
+
+    def test_error_during_scoring_still_writes_summary_and_is_raised(self):
+        with self.assertRaises(KeyError):
+            self.run_main("--run-dir", "out", scores={"kyuss|wretch": {"stoner_rock": 2}})  # no score for Sleep
+        summary = read_summary("out")
+        self.assertIn("**Stopped early:** `Unexpected error (KeyError).`", summary)
+        self.assertIn("| jev calls | 2 (0 cached) | 2 |\n", summary)
+
+
+def read_summary(run_dir):
+    with open(os.path.join(run_dir, "summary.md"), encoding="utf-8") as f:
+        return f.read()
 
 
 STONER = [{"name": "stoner rock", "count": 100}]
@@ -268,10 +323,21 @@ class PlanModeTest(unittest.TestCase):
         self.assertGreater(plan["predicted_cost"], 0)
         self.assertAlmostEqual(plan["predicted_minutes"], estimates.predict_minutes(jev_calls=2))
         self.assertEqual(set(plan), {"albums", "pending", "cached", "predicted_cost", "predicted_minutes", "lastfm_calls"})
-        self.assertEqual(sorted(os.listdir("out")), ["dashboard.html", "plan.json", "recommended_buckets.json", "selected_buckets.json"])
+        self.assertEqual(
+            sorted(os.listdir("out")), ["dashboard.html", "plan.json", "recommended_buckets.json", "selected_buckets.json", "summary.md"]
+        )
         with open("cache/lastfm.json") as f:
             self.assertEqual(f.read(), before)
         self.assertFalse(os.path.exists("jev.json"))
+
+    def test_plan_summary_has_the_prediction_only(self):
+        self.write_lastfm(LASTFM_CACHE)
+        self.plan("--select", "all")
+        summary = read_summary("out")
+        self.assertTrue(summary.startswith("## Plan: 3 songs, 2 albums\n"))
+        self.assertIn("|  | Predicted |\n|---|---:|\n| jev calls | 2 (0 cached) |\n", summary)
+        self.assertIn("| Last.fm calls | 0 |\n", summary)
+        self.assertNotIn("Actual", summary)
 
     def test_jev_cached_album_is_not_pending(self):
         self.write_lastfm(LASTFM_CACHE)
@@ -486,6 +552,31 @@ class CapsTest(unittest.TestCase):
         jev.TypeSafeClient.assert_not_called()
         self.sdk.system_one.assert_not_called()
         self.assertFalse(os.path.exists("jev.json"))
+
+    def test_cap_exits_after_the_run_folder_exists_still_write_summary(self):
+        plan = self.approved_plan()
+        with self.assertRaises(SystemExit):
+            self.real_run("--max-jev-calls", "1", "--max-lastfm-calls", "0")
+        summary = read_summary("out")
+        self.assertIn(
+            "**Stopped early:** `--max-jev-calls: predicted 2 jev call(s), over the limit of 1. Nothing was sent to jev.`", summary
+        )
+        self.assertIn(f"| jev calls | {plan['pending']} (0 cached) | 0 |\n| jev input tokens |  | 0 |\n", summary)
+        self.assertIn("| Last.fm calls | 0 | 0 |\n", summary)  # a Last.fm cap makes the run predict Last.fm too
+        with self.assertRaises(SystemExit):
+            self.main("--dry-run", "--select", "all", "--max-cost", "0", run_dir="plan-over")
+        self.assertIn("**Stopped early:** `--max-cost: predicted", read_summary("plan-over"))
+
+    def test_lastfm_key_rejected_mid_fetch_still_writes_summary(self):
+        self.http.return_value = mock.Mock(status_code=403, json=mock.Mock(return_value={"error": 33, "message": "Pro Required"}))
+        with self.assertRaisesRegex(SystemExit, "rejected LASTFM_API_KEY"):
+            self.main("--dry-run")
+        summary = read_summary("out")
+        self.assertIn(
+            "**Stopped early:** `Last.fm rejected LASTFM_API_KEY (error 33, Last.fm Pro required): Pro Required Run stopped;", summary
+        )
+        self.assertIn("- Last.fm: 1 calls, 0 cache hits, 0 errors\n", summary)
+        self.assertNotIn("Last.fm tags", summary)
 
     def test_real_run_with_max_jev_calls_zero_exits_before_any_jev_request(self):
         self.write_lastfm(LASTFM_CACHE)
