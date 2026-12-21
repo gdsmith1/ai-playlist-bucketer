@@ -238,5 +238,29 @@ class ConfirmSpendTest(unittest.TestCase):
         self.assertEqual(out.count("sample input"), checkpoint.SAMPLE_TEXTS)
 
 
+PLAN = {"albums": 3, "pending": 2, "cached": 1, "predicted_cost": 0.0123, "predicted_minutes": 1 / 3, "lastfm_calls": 40}
+
+
+class CheckCapsTest(unittest.TestCase):
+    def test_each_cap_under_equal_and_over(self):
+        for flag, (key, unit) in checkpoint.CAPS.items():
+            value = PLAN[key]
+            with self.subTest(flag=flag):
+                checkpoint.check_caps(PLAN, {flag: value * 2}, "-")  # under
+                checkpoint.check_caps(PLAN, {flag: value}, "-")  # equal passes
+                with self.assertRaises(SystemExit) as over:
+                    checkpoint.check_caps(PLAN, {flag: value / 2}, "Nothing was sent.")
+                self.assertEqual(str(over.exception), f"{flag}: predicted {value} {unit}, over the limit of {value / 2}. Nothing was sent.")
+
+    def test_no_limits_means_no_cap(self):
+        checkpoint.check_caps(PLAN, {flag: None for flag in checkpoint.CAPS}, "-")
+        checkpoint.check_caps(PLAN, {}, "-")
+
+    def test_zero_limit_passes_only_a_zero_prediction(self):
+        checkpoint.check_caps({**PLAN, "pending": 0}, {"--max-jev-calls": 0}, "-")
+        with self.assertRaisesRegex(SystemExit, "--max-jev-calls: predicted 2 jev call"):
+            checkpoint.check_caps(PLAN, {"--max-jev-calls": 0}, "-")
+
+
 if __name__ == "__main__":
     unittest.main()

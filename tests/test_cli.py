@@ -345,6 +345,182 @@ class PlanModeTest(unittest.TestCase):
         ask.assert_not_called()
 
 
+class CapsTest(unittest.TestCase):
+    """--max-* caps with the real Last.fm and jev clients; the HTTP session and the jev SDK record every request."""
+
+    def setUp(self):
+        for name in ("MIN_CLUSTER_ALBUMS", "MIN_CLUSTER_SONGS", "MIN_TAG_ALBUMS"):
+            patcher = mock.patch.object(analysis_module, name, 1)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cwd = os.getcwd()
+        os.chdir(tmp.name)
+        self.addCleanup(os.chdir, cwd)
+        with open("p.csv", "w") as f:
+            f.write("\n".join([HEADER, *ROWS]) + "\n")
+        env = mock.patch.dict(os.environ, {"LASTFM_API_KEY": "k", "TYPESAFE_API_KEY": "t"})
+        env.start()
+        self.addCleanup(env.stop)
+        not_found = mock.Mock(status_code=200, json=mock.Mock(return_value={"error": 6}))
+        self.sdk = mock.Mock()
+        self.sdk.system_one.side_effect = lambda state, questions: mock.Mock(
+            scores={k: mock.Mock(score=0, confidence=1) for k in questions}, usage=mock.Mock(input_tokens=10, output_tokens=1)
+        )
+        http = mock.patch.object(requests.Session, "request", return_value=not_found)
+        self.http = http.start()
+        self.addCleanup(http.stop)
+        for patcher in (
+            mock.patch.object(cli, "load_dotenv"),
+            mock.patch("bucketer.lastfm.LASTFM_MIN_INTERVAL", 0),  # no throttle sleeps; predictions keep the real rate
+            mock.patch.object(jev, "TypeSafeClient", return_value=self.sdk),
+            mock.patch("bucketer.checkpoint.interactive", return_value=False),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def write_lastfm(self, cache):
+        with open("lastfm.json", "w") as f:
+            json.dump(cache, f)
+
+    def main(self, *extra, run_dir="out"):
+        argv = ["p.csv", "--run-dir", run_dir, "--lastfm-cache", "lastfm.json", "--jev-cache", "jev.json", *extra]
+        with contextlib.redirect_stdout(io.StringIO()):
+            cli.main(argv)
+
+    def assert_over(self, flag, *extra):
+        with self.assertRaisesRegex(SystemExit, rf"^{flag}: predicted .* over the limit of .*Nothing was sent") as over:
+            self.main(*extra)
+        return str(over.exception)
+
+    # -- Last.fm side: checked before the first Last.fm request ----------------------------------
+
+    def lastfm_dry_run(self, *caps):
+        """Dry run that needs 4 Last.fm calls: Sleep's album and artist are missing from the cache."""
+        cache = json.loads(json.dumps(LASTFM_CACHE))
+        del cache["album"]["sleep|dopesmoker"], cache["artist"]["sleep"]
+        self.write_lastfm(cache)
+        self.assertEqual(estimates.predict_lastfm_calls(albums=1, artists=1), 4)
+        return "--dry-run", "--no-dashboard", *caps
+
+    def test_max_lastfm_calls_under_and_equal_fetch(self):
+        for limit in ("5", "4"):
+            with self.subTest(limit=limit):
+                self.http.reset_mock()
+                self.main(*self.lastfm_dry_run("--max-lastfm-calls", limit), run_dir=f"out{limit}")
+                self.assertTrue(self.http.called)
+
+    def test_max_lastfm_calls_over_sends_nothing(self):
+        message = self.assert_over("--max-lastfm-calls", *self.lastfm_dry_run("--max-lastfm-calls", "3"))
+        self.assertEqual(
+            message, "--max-lastfm-calls: predicted 4 Last.fm call(s), over the limit of 3. Nothing was sent to Last.fm or jev."
+        )
+        self.http.assert_not_called()
+        self.assertFalse(os.path.exists("out"))
+        with open("lastfm.json") as f:
+            self.assertNotIn("sleep", json.load(f)["artist"])
+
+    def test_dry_run_needing_more_lastfm_calls_than_the_cap_exits_before_any_request(self):
+        with self.assertRaisesRegex(SystemExit, "--max-lastfm-calls: predicted"):
+            self.main("--dry-run", "--similar", "--max-lastfm-calls", "10")
+        self.http.assert_not_called()
+
+    def test_max_minutes_on_a_dry_run_counts_lastfm(self):
+        minutes = estimates.predict_minutes(lastfm_calls=4)
+        for limit in (repr(minutes * 2), repr(minutes)):
+            with self.subTest(limit=limit):
+                self.http.reset_mock()
+                self.main(*self.lastfm_dry_run("--max-minutes", limit), run_dir=f"out-{len(limit)}-{limit[-3:]}")
+                self.assertTrue(self.http.called)
+        self.http.reset_mock()
+        self.assert_over("--max-minutes", *self.lastfm_dry_run("--max-minutes", repr(minutes / 2)))
+        self.http.assert_not_called()
+
+    def test_no_caps_skip_the_prediction_pass(self):
+        with mock.patch.object(cli, "predict_fetch") as predict:
+            self.main(*self.lastfm_dry_run())
+        predict.assert_not_called()
+        self.assertTrue(self.http.called)
+
+    # -- jev side: checked before the first jev request -------------------------------------------
+
+    def approved_plan(self):
+        """plan.json for --select all, as the CI plan job writes it; Last.fm is fully cached so no request is needed."""
+        self.write_lastfm(LASTFM_CACHE)
+        self.main("--dry-run", "--select", "all", run_dir="plan")
+        with open("plan/plan.json") as f:
+            plan = json.load(f)
+        self.assertEqual((plan["pending"], plan["lastfm_calls"]), (2, 0))
+        return plan
+
+    def real_run(self, *caps, run_dir="out"):
+        self.main("--select", "all", "--yes", *caps, run_dir=run_dir)
+
+    def test_real_run_within_the_approved_plan_scores(self):
+        plan = self.approved_plan()
+        caps = ("--max-jev-calls", str(plan["pending"]), "--max-cost", repr(plan["predicted_cost"]), "--max-minutes", "240")
+        self.real_run(*caps, "--max-lastfm-calls", "0")
+        self.assertEqual(self.sdk.system_one.call_count, 2)
+        self.http.assert_not_called()
+
+    def test_each_jev_cap_under_and_equal_score(self):
+        plan = self.approved_plan()
+        for flag, key in (("--max-jev-calls", "pending"), ("--max-cost", "predicted_cost"), ("--max-minutes", "predicted_minutes")):
+            for name, limit in (("under", plan[key] * 2), ("equal", plan[key])):
+                with self.subTest(flag=flag, limit=name):
+                    self.sdk.system_one.reset_mock()
+                    if os.path.exists("jev.json"):
+                        os.remove("jev.json")
+                    self.real_run(flag, repr(limit), run_dir=f"out-{flag}-{name}")
+                    self.assertEqual(self.sdk.system_one.call_count, 2)
+
+    def test_each_jev_cap_over_sends_nothing_even_with_yes(self):
+        plan = self.approved_plan()
+        for flag, key in (("--max-jev-calls", "pending"), ("--max-cost", "predicted_cost"), ("--max-minutes", "predicted_minutes")):
+            with self.subTest(flag=flag), mock.patch("bucketer.checkpoint.ask_confirm") as ask:
+                limit = plan[key] - 1 if flag == "--max-jev-calls" else plan[key] / 2
+                with self.assertRaisesRegex(SystemExit, rf"^{flag}: predicted {plan[key]} .*Nothing was sent to jev\.$"):
+                    self.real_run(flag, repr(limit), run_dir=f"out{flag}")
+                ask.assert_not_called()
+        jev.TypeSafeClient.assert_not_called()
+        self.sdk.system_one.assert_not_called()
+        self.assertFalse(os.path.exists("jev.json"))
+
+    def test_real_run_with_max_jev_calls_zero_exits_before_any_jev_request(self):
+        self.write_lastfm(LASTFM_CACHE)
+        with self.assertRaisesRegex(SystemExit, r"--max-jev-calls: predicted 2 jev call\(s\), over the limit of 0\."):
+            self.real_run("--max-jev-calls", "0")
+        jev.TypeSafeClient.assert_not_called()
+
+    def test_real_run_minutes_include_the_predicted_lastfm_calls(self):
+        cache = json.loads(json.dumps(LASTFM_CACHE))
+        del cache["album"]["sleep|dopesmoker"]["cover"]  # one cover lookup: 1 Last.fm call
+        self.write_lastfm(cache)
+        jev_only = estimates.predict_minutes(jev_calls=2)
+        with self.assertRaisesRegex(SystemExit, "--max-minutes: predicted .*Nothing was sent to jev"):
+            self.real_run("--max-minutes", repr(jev_only))
+        self.assertTrue(self.http.called)  # the Last.fm part was within the cap
+        self.sdk.system_one.assert_not_called()
+
+    # -- plan mode and flag parsing -----------------------------------------------------------------
+
+    def test_plan_mode_checks_caps_after_writing_plan(self):
+        self.write_lastfm(LASTFM_CACHE)
+        with self.assertRaisesRegex(SystemExit, r"--max-jev-calls: predicted 2 .*Plan mode sends nothing\.$"):
+            self.main("--dry-run", "--select", "all", "--max-jev-calls", "1")
+        self.assertIn("plan.json", os.listdir("out"))
+        self.http.assert_not_called()
+
+    def test_caps_must_be_non_negative_numbers(self):
+        for flag, value in (("--max-cost", "nan"), ("--max-cost", "-1"), ("--max-minutes", "-0.5"), ("--max-jev-calls", "1.5")):
+            with self.subTest(flag=flag, value=value), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as err:
+                cli.parse_args(["p.csv", flag, value])
+            self.assertEqual(err.exception.code, 2)
+        self.assertEqual(cli.parse_args(["p.csv", "--max-cost", "0.25"]).max_cost, 0.25)
+        self.assertIsNone(cli.parse_args(["p.csv"]).max_lastfm_calls)
+
+
 class DemoRunDirTest(unittest.TestCase):
     def test_demo_writes_to_run_dir(self):
         cwd = os.getcwd()
