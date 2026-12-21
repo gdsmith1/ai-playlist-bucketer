@@ -82,7 +82,6 @@ BUCKET_NAME = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")  # what checkpoint.bucket_
 FLAG = re.compile(r"(?:^|[\s,])(?:--?|[\u2013\u2014])[A-Za-z]")
 FENCE_OPEN = re.compile(r"```\s*(\S*)")  # only ```json or a bare ``` fence holds custom buckets
 FENCE_CLOSE = "```"
-LINK_LINE = re.compile(r"\[[^\]\n]*\]\(([^)\s]*)\)")
 CUSTOM_EXAMPLE = '`{"bucket_name": {"description": "..."}}`'
 
 RETRY = "Post a new `/run` comment to try again (editing this one does nothing)."
@@ -227,8 +226,8 @@ def parse_run(body: str) -> RunCommand:
             else:
                 other.append(line)
             i = end + 1
-        elif LINK_LINE.fullmatch(line):
-            urls.append(LINK_LINE.fullmatch(line).group(1))
+        elif link := LINK.fullmatch(line):
+            urls.append(link.group(1))
         elif line:
             other.append(line)
     if any(FLAG.search(line) for line in other):
