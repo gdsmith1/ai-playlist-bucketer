@@ -122,10 +122,6 @@ def validate_csv(data: bytes) -> str:
     return text
 
 
-def fetch_request_csv(body: str, session: requests.Session) -> str:
-    return validate_csv(download(find_upload(body), session))
-
-
 def write_output(name: str, value: str) -> None:
     path = os.environ.get("GITHUB_OUTPUT")
     if path:
@@ -135,7 +131,7 @@ def write_output(name: str, value: str) -> None:
 
 def request_command(args: argparse.Namespace) -> None:
     try:
-        text = fetch_request_csv(os.environ.get(BODY_ENV, ""), make_session())
+        text = validate_csv(download(find_upload(os.environ.get(BODY_ENV, "")), make_session()))
     except Rejected as rejection:
         with open(args.message, "w") as f:
             f.write(str(rejection) + "\n")
