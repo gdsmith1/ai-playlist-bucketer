@@ -1,0 +1,419 @@
+name: Run command
+
+# A Run command (a new comment starting with `/run`) on a bucket request, by the request's author or the owner. Edited
+# comments do nothing (only `created` triggers this), and every other comment skips all jobs.
+#   plan       no secrets: refuses a closed request, one with no dry run yet, a requester with 3 real runs across their
+#              open requests or 10 live dashboards (bucketer.ci_request run-limits); checks out `request/<n>` for its
+#              recommended_buckets.json, finds the dry run's workflow run from that commit and downloads its checked
+#              `playlist` artifact (run-source), restores the `lastfm-request-<n>` Actions cache (read only), parses the
+#              comment with bucketer.ci_inputs, runs the key-less plan mode and refuses over $1.00, over 240 minutes or
+#              when any Last.fm call is predicted (run-plan). Comments the plan or the reason; the request stays open.
+#              The playlist and custom buckets go to the real run as artifact "run-inputs", so nothing can be swapped.
+#   real-run   environment `jev` (waits for the owner's approval, then gets TYPESAFE_API_KEY): exits if the request was
+#              closed meanwhile, restores the same Last.fm cache, re-predicts with plan mode and stops when that is over
+#              the approved plan (run-preflight; the `comment` job says why), then runs the same flags plus
+#              `--yes --max-lastfm-calls 0 --max-jev-calls <pending> --max-cost <predicted> --max-minutes 240` with the
+#              approved numbers, from an empty jev cache. `--yes` is legitimate here: the approval is the owner's
+#              confirmation. Uploads the run folder and the jev cache, and picks the run index k just before publishing.
+#   publish    publish.yml commits them to `request/<n>-run<k>` (forked from the dry-run commit); deploy: deploy-pages.yml.
+#   comment    posts the dashboard URL, a link per bucket CSV and summary.md (ci_request run-comment), or why an approved
+#              run stopped (stopped-comment).
+#
+# Security: the default token is read-only and every job declares its own permissions. Requester text (the comment)
+# reaches only ci_inputs, through `env:`; expressions use only the issue number, numeric user ids, the owner's login and
+# a startsWith on the comment in `if:`. The bucketer prints playlist names to the log, so its steps run between
+# ::stop-commands:: markers. The real run gets no Last.fm key: the plan refuses any predicted Last.fm call and the real
+# run passes --max-lastfm-calls 0, so it never calls Last.fm. Its jev cache (hashes and scores only) ends up public on
+# the run branch.
+#
+# Cache: issue_comment runs only read the default branch's caches; both bucketer jobs say so with `cache-mode: read`.
+#
+# run-name must start with "request #<n>": ttl.yml matches waiting runs to requests by it (RUN_TITLE in ci_ttl.py).
+
+run-name: >-
+  ${{ contains(github.event.issue.labels.*.name, 'bucket-request') && startsWith(github.event.comment.body, '/run')
+  && format('request #{0} run', github.event.issue.number) || 'not a run command' }}
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  plan:
+    if: >-
+      contains(github.event.issue.labels.*.name, 'bucket-request') && !github.event.issue.pull_request
+      && startsWith(github.event.comment.body, '/run')
+      && (github.event.comment.user.id == github.event.issue.user.id || github.event.comment.user.login == github.repository_owner)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+      # The dry run's `playlist` artifact is in another workflow run.
+      actions: read
+    cache-mode: read
+    outputs:
+      accepted: ${{ steps.plan.outputs.accepted }}
+      select: ${{ steps.inputs.outputs.select }}
+      custom: ${{ steps.inputs.outputs.custom }}
+      pending: ${{ steps.plan.outputs.pending }}
+      max-cost: ${{ steps.plan.outputs.max-cost }}
+    env:
+      NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+
+      - name: Check the run and dashboard limits
+        id: limits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AUTHOR_ID: ${{ github.event.issue.user.id }}
+          STATE: ${{ github.event.issue.state }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/run"
+          mkdir -p "$dir"
+          gh api --paginate "repos/${GH_REPO}/git/matching-refs/heads/request/" --jq '.[].ref' > "$dir/refs.txt"
+          gh api --paginate "repos/${GH_REPO}/issues?state=open&labels=bucket-request&per_page=100" \
+            --jq '.[] | {number, author: .user.id, pull_request: (.pull_request != null)}' > "$dir/open.jsonl"
+          python -m bucketer.ci_request run-limits --refs "$dir/refs.txt" --issues "$dir/open.jsonl" \
+            --author "$AUTHOR_ID" --issue "$NUMBER" --state "$STATE" --message "$dir/message.md"
+
+      - name: Check out the dry run
+        if: steps.limits.outputs.accepted == 'true'
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: request/${{ github.event.issue.number }}
+          path: dry
+          persist-credentials: false
+
+      - name: Find the dry run's playlist
+        id: source
+        if: steps.limits.outputs.accepted == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/run"
+          git -C dry log -1 --format=%B > "$dir/commit.txt"
+          gh api --paginate "repos/${GH_REPO}/actions/artifacts?name=playlist&per_page=100" \
+            --jq '.artifacts[] | {id, expired, run: .workflow_run.id}' > "$dir/artifacts.jsonl"
+          python -m bucketer.ci_request run-source --commit "$dir/commit.txt" --artifacts "$dir/artifacts.jsonl" \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/" --message "$dir/message.md"
+
+      - if: steps.source.outputs.accepted == 'true'
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: playlist
+          path: ${{ runner.temp }}/run/inputs
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run-id }}
+
+      # Read only: written by the dry run. A miss makes the plan predict Last.fm calls, which refuses the run.
+      - name: Restore this request's Last.fm cache
+        if: steps.source.outputs.accepted == 'true'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: cache/lastfm.json
+          key: lastfm-request-${{ github.event.issue.number }}
+
+      - if: steps.source.outputs.accepted == 'true'
+        run: .github/tooling/install-poetry.sh
+      - if: steps.source.outputs.accepted == 'true'
+        run: poetry sync --no-interaction --only main
+
+      - name: Parse the Run command
+        id: inputs
+        if: steps.source.outputs.accepted == 'true'
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/run"
+          poetry run python -m bucketer.ci_inputs run --recommended dry/recommended_buckets.json \
+            --custom "$dir/inputs/custom.json" --message "$dir/message.md"
+
+      - name: Plan (no keys, no network)
+        if: steps.inputs.outputs.accepted == 'true'
+        env:
+          SELECT: ${{ steps.inputs.outputs.select }}
+          CUSTOM: ${{ steps.inputs.outputs.custom }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/run"
+          args=()
+          if [ -n "$SELECT" ]; then args+=(--select "$SELECT"); fi
+          if [ "$CUSTOM" = true ]; then args+=(--buckets "$dir/inputs/custom.json"); fi
+          token=$(python -c 'import secrets; print(secrets.token_hex(16))')
+          echo "::stop-commands::${token}"
+          status=0
+          poetry run python -m bucketer "$dir/inputs/playlist.csv" --dry-run "${args[@]}" \
+            --run-dir "$dir/plan" --lastfm-cache cache/lastfm.json --jev-cache "$dir/jev/jev_cache.json" || status=$?
+          echo "::${token}::"
+          exit "$status"
+
+      - name: Check the plan
+        id: plan
+        if: steps.inputs.outputs.accepted == 'true'
+        env:
+          RUN_INDEX: ${{ steps.limits.outputs.run-index }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/run"
+          python -m bucketer.ci_request run-plan --run-dir "$dir/plan" --run-index "$RUN_INDEX" --message "$dir/message.md"
+
+      - name: Comment the plan or why it was refused
+        if: always() && steps.limits.outputs.accepted != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LIMITS: ${{ steps.limits.outputs.accepted }}
+          SOURCE: ${{ steps.source.outputs.accepted }}
+          INPUTS: ${{ steps.inputs.outputs.accepted }}
+          PLAN: ${{ steps.plan.outputs.accepted }}
+        run: |
+          set -euo pipefail
+          # Each check runs only when the one before accepted, and writes the comment when it refuses (the last one
+          # also when it accepts). An empty result before a refusal means a step failed; the job already shows it.
+          for result in "$LIMITS" "$SOURCE" "$INPUTS" "$PLAN"; do
+            case "$result" in
+              true) ;;
+              false) break ;;
+              *) exit 1 ;;
+            esac
+          done
+          message="$RUNNER_TEMP/run/message.md"
+          gh issue comment "$NUMBER" --body-file "$message"
+          cat "$message" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the playlist and custom buckets for the real run
+        if: steps.plan.outputs.accepted == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: run-inputs
+          path: ${{ runner.temp }}/run/inputs/
+          if-no-files-found: error
+          # The real run may wait up to 30 days for approval (the environment gate's limit).
+          retention-days: 30
+
+  real-run:
+    needs: plan
+    if: needs.plan.outputs.accepted == 'true'
+    runs-on: ubuntu-26.04
+    # The CLI refuses a run predicted over 240 minutes before its first request; this leaves room for slow calls.
+    timeout-minutes: 330
+    environment: jev
+    permissions:
+      contents: read
+      issues: read
+    cache-mode: read
+    concurrency:
+      group: jev
+      queue: max
+    outputs:
+      done: ${{ steps.upload-jev.outputs.artifact-id != '' }}
+      stopped: ${{ steps.preflight.outputs.stopped }}
+      run-index: ${{ steps.index.outputs.run-index }}
+    env:
+      NUMBER: ${{ github.event.issue.number }}
+      SELECT: ${{ needs.plan.outputs.select }}
+      CUSTOM: ${{ needs.plan.outputs.custom }}
+      PENDING: ${{ needs.plan.outputs.pending }}
+      MAX_COST: ${{ needs.plan.outputs.max-cost }}
+    steps:
+      - name: Stop if the request was closed while waiting
+        id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          state=$(gh issue view "$NUMBER" --json state --jq .state)
+          if [ "$state" = OPEN ]; then
+            echo "open=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "open=false" >> "$GITHUB_OUTPUT"
+            echo "Request #${NUMBER} was closed while waiting for approval; nothing was run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - if: steps.open.outputs.open == 'true'
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.open.outputs.open == 'true'
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+      - if: steps.open.outputs.open == 'true'
+        run: .github/tooling/install-poetry.sh
+      - if: steps.open.outputs.open == 'true'
+        run: poetry sync --no-interaction --only main
+
+      - if: steps.open.outputs.open == 'true'
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: run-inputs
+          path: ${{ runner.temp }}/run/inputs
+
+      - name: Restore this request's Last.fm cache
+        if: steps.open.outputs.open == 'true'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: cache/lastfm.json
+          key: lastfm-request-${{ github.event.issue.number }}
+
+      # Nothing has a key yet: plan mode again, so a run that would go over the approved plan (or need Last.fm, e.g.
+      # because the cache was evicted while waiting) stops here with a reason the comment job can post.
+      - name: Check the run is still within the approved plan
+        id: preflight
+        if: steps.open.outputs.open == 'true'
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/run"
+          args=()
+          if [ -n "$SELECT" ]; then args+=(--select "$SELECT"); fi
+          if [ "$CUSTOM" = true ]; then args+=(--buckets "$dir/inputs/custom.json"); fi
+          token=$(python -c 'import secrets; print(secrets.token_hex(16))')
+          echo "::stop-commands::${token}"
+          status=0
+          poetry run python -m bucketer "$dir/inputs/playlist.csv" --dry-run "${args[@]}" \
+            --run-dir "$dir/preflight" --lastfm-cache cache/lastfm.json --jev-cache "$dir/jev/jev_cache.json" || status=$?
+          echo "::${token}::"
+          [ "$status" = 0 ] || exit "$status"
+          python -m bucketer.ci_request run-preflight --plan "$dir/preflight/plan.json" --pending "$PENDING" --max-cost "$MAX_COST"
+
+      - name: Real run
+        if: steps.open.outputs.open == 'true' && steps.preflight.outputs.stopped == ''
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/run"
+          mkdir -p "$dir/jev"
+          args=()
+          if [ -n "$SELECT" ]; then args+=(--select "$SELECT"); fi
+          if [ "$CUSTOM" = true ]; then args+=(--buckets "$dir/inputs/custom.json"); fi
+          token=$(python -c 'import secrets; print(secrets.token_hex(16))')
+          echo "::stop-commands::${token}"
+          status=0
+          poetry run python -m bucketer "$dir/inputs/playlist.csv" "${args[@]}" --yes \
+            --run-dir out --lastfm-cache cache/lastfm.json --jev-cache "$dir/jev/jev_cache.json" \
+            --max-lastfm-calls 0 --max-jev-calls "$PENDING" --max-cost "$MAX_COST" --max-minutes 240 || status=$?
+          echo "::${token}::"
+          exit "$status"
+
+      - name: Step summary
+        if: always() && steps.open.outputs.open == 'true' && hashFiles('out/summary.md') != ''
+        run: cat out/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the run folder holds no cache
+        if: steps.open.outputs.open == 'true' && steps.preflight.outputs.stopped == ''
+        run: |
+          set -euo pipefail
+          bad=$(find out -iname '*lastfm*' -o -iname '*cache*')
+          [ -z "$bad" ] || { echo "::error::run folder has cache files"; echo "$bad"; exit 1; }
+
+      # Picked last, after the bucketer: runs are serialized by the `jev` group, so an earlier run of this request has
+      # almost always published by now. The plan comment's k is the same unless another run took it meanwhile.
+      - name: Pick the run index
+        id: index
+        if: steps.open.outputs.open == 'true' && steps.preflight.outputs.stopped == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          refs="$RUNNER_TEMP/run/refs.txt"
+          gh api --paginate "repos/${GH_REPO}/git/matching-refs/heads/request/${NUMBER}-run" --jq '.[].ref' > "$refs"
+          python -m bucketer.ci_request run-index --refs "$refs" --issue "$NUMBER"
+
+      - name: Upload the run folder
+        if: steps.open.outputs.open == 'true' && steps.preflight.outputs.stopped == ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: run-folder
+          path: out/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+      - name: Upload the jev cache
+        id: upload-jev
+        if: steps.open.outputs.open == 'true' && steps.preflight.outputs.stopped == ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: jev-cache
+          path: ${{ runner.temp }}/run/jev/jev_cache.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    needs: real-run
+    if: needs.real-run.outputs.done == 'true'
+    permissions:
+      contents: write
+    cache-mode: none
+    uses: ./.github/workflows/publish.yml
+    with:
+      issue-number: ${{ github.event.issue.number }}
+      run-index: ${{ fromJSON(needs.real-run.outputs.run-index) }}
+
+  deploy:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    cache-mode: none
+    uses: ./.github/workflows/deploy-pages.yml
+
+  comment:
+    needs: [real-run, deploy]
+    if: ${{ !cancelled() && (needs.deploy.result == 'success' || needs.real-run.outputs.stopped != '') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    cache-mode: none
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+      - if: needs.deploy.result == 'success'
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: run-folder
+          path: ${{ runner.temp }}/run-folder
+      - name: Comment the results, or why the run stopped
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          RUN_INDEX: ${{ needs.real-run.outputs.run-index }}
+          STOPPED: ${{ needs.real-run.outputs.stopped }}
+          SITE_URL: ${{ needs.deploy.outputs.page-url }}
+        run: |
+          set -euo pipefail
+          comment="$RUNNER_TEMP/comment.md"
+          if [ -n "$STOPPED" ]; then
+            python -m bucketer.ci_request stopped-comment --reason "$STOPPED" --output "$comment"
+          else
+            python -m bucketer.ci_request run-comment --run-dir "$RUNNER_TEMP/run-folder" --issue "$NUMBER" \
+              --run-index "$RUN_INDEX" --site-url "$SITE_URL" --output "$comment"
+          fi
+          gh issue comment "$NUMBER" --body-file "$comment"
+          cat "$comment" >> "$GITHUB_STEP_SUMMARY"

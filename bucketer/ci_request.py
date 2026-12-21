@@ -1,4 +1,4 @@
-"""Decisions and bot comments of the dry-run request workflow (.github/workflows/dry-run-request.yml), stdlib only.
+"""Decisions and bot comments of the request workflows (dry-run-request.yml, run-command.yml), stdlib only.
 
 Nothing here reads requester text: `check` reads the key-less prediction (`plan.json`, numbers only) and the list of
 request branches, and `comment` reads files the CLI wrote into the run folder. The only requester-influenced text that
@@ -13,10 +13,41 @@ prediction and that it waits for the owner, or the fixed reason. Exits 0 either 
 
 `comment --run-dir DIR --issue N --site-url URL --output PATH` writes the comment posted after the dry run is published:
 the dashboard URL, the recommended buckets as a json block, the Run command syntax and `summary.md`.
+
+Run commands (run-command.yml). Each decision appends `accepted=true|false` (plus the values named below) to
+$GITHUB_OUTPUT, writes the comment to --message and exits 0 either way; only malformed input from our own tooling fails.
+Requester text never reaches them: the comment itself is parsed by `ci_inputs run`, and they read refs, numbers from the
+API, our own commit message, plan.json and summary.md.
+
+`run-limits --refs PATH --issues PATH --author ID --issue N --state STATE --message PATH` (before anything else): refuses a
+closed request, one without a dry run yet (no `request/<n>` in --refs), a requester who already has MAX_REAL_RUNS real
+runs (`request/<m>-run<k>` branches of their open requests; --issues is JSON lines `{number, author, pull_request}`
+with `author` the numeric user id) and MAX_DASHBOARDS live dashboards (every `request/*` branch, dry or real). Outputs
+`run-index`, the next free k of `request/<n>-run<k>`.
+
+`run-source --commit PATH --artifacts PATH --run-url URL --message PATH`: finds the dry run's workflow run from the
+`Workflow run:` line publish.yml writes into the `request/<n>` commit message (--run-url is
+`<server>/<owner>/<repo>/actions/runs/`), and refuses when that run's `playlist` artifact (the checked CSV) has expired
+(--artifacts is JSON lines `{id, expired, run}` from the artifacts API, filtered by name). Outputs `run-id`.
+
+`run-plan --run-dir DIR --run-index K --message PATH` (after plan mode): refuses over MAX_COST, over MAX_MINUTES or when
+any Last.fm call is predicted (the request's Last.fm cache expired or is incomplete; the real run gets no Last.fm key).
+Outputs `pending` and `max-cost`, the plan's jev calls and cost as plain numbers (`repr`, so the real run's caps equal
+the approved plan exactly).
+
+`run-preflight --plan PATH --pending N --max-cost USD` (real run, after approval, on a fresh plan-mode prediction):
+appends `stopped=` (empty: go), `stopped=lastfm` (a Last.fm call would be needed) or `stopped=plan` (more than approved).
+
+`run-index --refs PATH --issue N`: appends `run-index`, the next free k, recomputed just before publishing.
+
+`run-comment --run-dir DIR --issue N --run-index K --site-url URL --output PATH`: the comment after a published real run
+(dashboard URL, a link per bucket CSV, `summary.md`). `stopped-comment --reason lastfm|plan --output PATH`: why an
+approved run sent nothing.
 """
 
 import argparse
 import json
+import math
 import os
 import re
 
@@ -27,9 +58,18 @@ MAX_MINUTES = 240
 MAX_DASHBOARDS = 10
 
 DRY_RUN_REF = re.compile(r"refs/heads/request/[1-9][0-9]*")  # request/<n>; request/<n>-run<k> are real runs
+# Every branch publish.yml creates (the names deploy-pages.yml serves and ci_ttl.BRANCH deletes).
+REQUEST_REF = re.compile(r"refs/heads/request/([1-9][0-9]{0,8})(?:-run([1-9][0-9]{0,2}))?")
+
+# Caps of a real run. The workflow passes MAX_MINUTES to the CLI as --max-minutes, and the approved plan's numbers as
+# --max-jev-calls and --max-cost; tests/test_ci_request.py checks the flags.
+MAX_COST = 1.00
+MAX_REAL_RUNS = 3
+MAX_RUN_INDEX = 999  # publish.yml accepts run indexes of up to three digits
 SITE_URL = re.compile(r"https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9._-]+)*/?")
 RECOMMENDED_PATH = "recommended_buckets.json"
 SUMMARY_PATH = "summary.md"
+PLAN_PATH = "plan.json"
 MAX_COMMENT = 65000  # GitHub refuses comments over 65,536 characters
 
 AGAIN = "Please open a new request"
@@ -51,6 +91,55 @@ WAITING = (
     "It's now **waiting for the owner's approval**. When it's done you'll get another comment here with a link to your "
     "genre dashboard and the recommended buckets."
 )
+
+RETRY = "Post a new `/run` comment to try again (editing this one does nothing)."
+REQUEST_CLOSED = "This request is closed, so it can't run any more. Please open a new request."
+NO_DRY_RUN = (
+    "This request has no finished dry run yet, so there are no recommended buckets to choose from. Wait for the comment "
+    f"with your dashboard link. {RETRY}"
+)
+TOO_MANY_RUNS = (
+    "You already have {runs} real runs across your open requests, the most allowed at once ({limit}). Close a request "
+    f"you're done with (its dashboards stay online for about a week). {RETRY}"
+)
+TOO_MANY_RUN_DASHBOARDS = (
+    "{limit} dashboards are already online, the most there can be at once, so this run couldn't be published. "
+    f"Try again in a few days, once older ones have expired. {RETRY}"
+)
+PLAYLIST_EXPIRED = (
+    "The playlist kept from this request's dry run has expired (it's kept for 30 days), so it can't be scored any more. "
+    "Please open a new request with the same playlist."
+)
+LASTFM_GONE = (
+    "This request's Last.fm data is no longer cached (it's kept for 7 days without use) or is incomplete, and real runs "
+    "don't call Last.fm. Please open a new request with the same playlist for a fresh dry run."
+)
+TOO_EXPENSIVE = (
+    "This run would cost about {cost} in jev calls, over the limit of {limit} per run. Choose fewer buckets or shorter "
+    f"descriptions. {RETRY}"
+)
+TOO_LONG_RUN = (
+    "This run would take about {minutes:.0f} minutes, over the limit of {limit} minutes; that depends on the number of "
+    "albums, not the buckets. Please open a new request with a shorter playlist."
+)
+WAITING_RUN = (
+    "The Run command passed the check. Run {index} of this request needs about {pending:,} jev calls for {albums:,} "
+    "albums, predicted to cost {cost} and take {duration}.\n\n"
+    "It's now **waiting for the owner's approval**. When it's done you'll get another comment here with a link to the "
+    "dashboard (with the Selected buckets tab) and one CSV per bucket."
+)
+STOPPED = {
+    "lastfm": (
+        "The run was approved but stopped before sending anything to jev: this request's Last.fm data is no longer cached "
+        "(it's kept for 7 days without use). Please open a new request with the same playlist."
+    ),
+    "plan": (
+        "The run was approved but stopped before sending anything to jev: it would now need more jev calls, cost or time "
+        f"than the plan the owner approved. {RETRY}"
+    ),
+}
+BUCKET_CSV = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*\.csv")  # <bucket key>.csv, as pipeline.write_buckets names them
+RUN_ID = re.compile(r"[1-9][0-9]{0,19}")
 
 # GitHub renders a newline inside a comment paragraph as a line break, so each paragraph is one line (continued with a trailing backslash).
 RUN_COMMANDS = """### Next: choose buckets with a Run command
@@ -121,6 +210,115 @@ def render_comment(issue: int, site_url: str, recommended: str, summary: str) ->
     return head + block + tail
 
 
+def usd(amount: float) -> str:
+    """Dollars for a comment: cents once there are any, else four decimals (a small run costs fractions of a cent)."""
+    return f"${amount:.2f}" if amount >= 0.01 else f"${amount:.4f}"
+
+
+def request_branches(refs: list[str]) -> list[tuple[int, int]]:
+    """(issue, run index) of every request branch in `refs`; run index 0 is the dry run `request/<n>`."""
+    branches = []
+    for ref in refs:
+        match = REQUEST_REF.fullmatch(ref.strip())
+        if match:
+            branches.append((int(match.group(1)), int(match.group(2) or 0)))
+    return branches
+
+
+def next_run_index(refs: list[str], issue: int) -> int:
+    """k for the next real run of `issue`: one past the highest `request/<issue>-run<k>`, or 1."""
+    return max((k for n, k in request_branches(refs) if n == issue), default=0) + 1
+
+
+def requester_issues(rows: list[dict], author: int) -> set[int]:
+    """Numbers of the open requests (not pull requests) opened by the user with id `author`."""
+    numbers = set()
+    for row in rows:
+        if type(row.get("number")) is not int or type(row.get("author")) is not int:
+            raise ValueError(f"malformed issue row: {row!r}")
+        if row["author"] == author and not row.get("pull_request"):
+            numbers.add(row["number"])
+    return numbers
+
+
+def decide_limits(refs: list[str], issues: set[int], issue: int, state: str) -> tuple[bool, str, int]:
+    """(accepted, comment, run index) for a Run command on `issue`; `issues` are the requester's open requests."""
+    branches = request_branches(refs)
+    if state != "open":
+        return False, REQUEST_CLOSED, 0
+    if (issue, 0) not in branches:
+        return False, NO_DRY_RUN, 0
+    runs = sum(1 for n, k in branches if k and (n in issues or n == issue))
+    if runs >= MAX_REAL_RUNS:
+        return False, TOO_MANY_RUNS.format(runs=runs, limit=MAX_REAL_RUNS), 0
+    if len(branches) >= MAX_DASHBOARDS:
+        return False, TOO_MANY_RUN_DASHBOARDS.format(limit=MAX_DASHBOARDS), 0
+    index = next_run_index(refs, issue)
+    if index > MAX_RUN_INDEX:
+        return False, TOO_MANY_RUNS.format(runs=index - 1, limit=MAX_REAL_RUNS), 0
+    return True, "", index
+
+
+def dry_run_id(commit_message: str, run_url: str) -> int:
+    """The workflow run id in the `Workflow run: <run_url><id>` line publish.yml writes into every commit message."""
+    if not SITE_URL.fullmatch(run_url) or not run_url.endswith("/actions/runs/"):
+        raise SystemExit(f"--run-url is not a plain https runs URL: {run_url!r}")
+    ids = re.findall(rf"(?m)^Workflow run: {re.escape(run_url)}([0-9]+)\s*$", commit_message)
+    if len(ids) != 1 or not RUN_ID.fullmatch(ids[0]):
+        raise SystemExit("the dry-run commit message has no single 'Workflow run:' line for this repository")
+    return int(ids[0])
+
+
+def playlist_kept(rows: list[dict], run_id: int) -> bool:
+    """True when the `playlist` artifact rows (already filtered by name) hold one of `run_id` that hasn't expired."""
+    return any(row.get("run") == run_id and row.get("expired") is False for row in rows)
+
+
+def decide_plan(plan: dict, index: int, summary: str) -> tuple[bool, str]:
+    """(accepted, comment) for a Run command's plan-mode prediction (see estimates.predict_plan)."""
+    cost, minutes = float(plan["predicted_cost"]), float(plan["predicted_minutes"])
+    if int(plan["lastfm_calls"]) > 0:
+        return False, LASTFM_GONE
+    if cost > MAX_COST:
+        return False, TOO_EXPENSIVE.format(cost=usd(cost), limit=usd(MAX_COST))
+    if minutes > MAX_MINUTES:
+        return False, TOO_LONG_RUN.format(minutes=minutes, limit=MAX_MINUTES)
+    head = WAITING_RUN.format(
+        index=index, pending=int(plan["pending"]), albums=int(plan["albums"]), cost=usd(cost), duration=duration(minutes)
+    )
+    return True, f"{head}\n\n{summary.rstrip()}\n"
+
+
+def preflight(plan: dict, pending: int, max_cost: float) -> str:
+    """'' when a fresh prediction is within the approved plan, else the STOPPED reason."""
+    if int(plan["lastfm_calls"]) > 0:
+        return "lastfm"
+    if int(plan["pending"]) > pending or float(plan["predicted_cost"]) > max_cost or float(plan["predicted_minutes"]) > MAX_MINUTES:
+        return "plan"
+    return ""
+
+
+def run_url(site_url: str, issue: int, index: int, name: str) -> str:
+    return dashboard_url(site_url, issue).removesuffix(f"{issue}/dashboard.html") + f"{issue}-run{index}/{name}"
+
+
+def render_run_comment(issue: int, index: int, site_url: str, files: list[str], summary: str) -> str:
+    """The comment after a published real run. `files` are the run folder's file names; only bucket CSVs are linked."""
+    csvs = sorted(name for name in files if BUCKET_CSV.fullmatch(name))
+    head = (
+        f"Run {index} is done. Your dashboard, with the **Selected buckets** tab: {run_url(site_url, issue, index, 'dashboard.html')}"
+        "\n\n### Bucket CSVs\n\n"
+    )
+    links = "\n".join(f"- [{name}]({run_url(site_url, issue, index, name)})" for name in csvs) or "No bucket has any songs."
+    tail = (
+        f"\n\nPost another `/run` comment to try other buckets (at most {MAX_REAL_RUNS} real runs across your open "
+        f"requests).\n\n{summary.rstrip()}\n"
+    )
+    if len(head) + len(links) + len(tail) > MAX_COMMENT:
+        links = "Too many to list here: the dashboard's Selected buckets tab names them; each is `<bucket>.csv` next to it."
+    return head + links + tail
+
+
 def check_command(args: argparse.Namespace) -> None:
     with open(args.plan) as f:
         plan = json.load(f)
@@ -140,6 +338,107 @@ def comment_command(args: argparse.Namespace) -> None:
         summary = f.read()
     with open(args.output, "w", encoding="utf-8") as f:
         f.write(render_comment(args.issue, args.site_url, recommended, summary))
+
+
+def read_lines(path: str) -> list[str]:
+    with open(path) as f:
+        return f.read().splitlines()
+
+
+def read_jsonl(path: str) -> list[dict]:
+    with open(path) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def decision(accepted: bool, message: str, path: str, **outputs: object) -> None:
+    """Write the comment (when there is one) and the outputs: `accepted`, then `outputs` only when accepted."""
+    if message:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(message.rstrip("\n") + "\n")
+    write_output("accepted", "true" if accepted else "false")
+    if accepted:
+        for name, value in outputs.items():
+            write_output(name, str(value))
+
+
+def run_limits_command(args: argparse.Namespace) -> None:
+    refs = read_lines(args.refs)
+    issues = requester_issues(read_jsonl(args.issues), args.author)
+    accepted, message, index = decide_limits(refs, issues, args.issue, args.state)
+    decision(accepted, message, args.message, **{"run-index": index})
+    print(f"{'accepted' if accepted else 'rejected'}: {len(request_branches(refs))} request branches, next run index {index}")
+
+
+def run_source_command(args: argparse.Namespace) -> None:
+    with open(args.commit, encoding="utf-8") as f:
+        run_id = dry_run_id(f.read(), args.run_url)
+    kept = playlist_kept(read_jsonl(args.artifacts), run_id)
+    decision(kept, "" if kept else PLAYLIST_EXPIRED, args.message, **{"run-id": run_id})
+    print(f"dry run {run_id}: playlist {'kept' if kept else 'expired'}")
+
+
+def run_plan_command(args: argparse.Namespace) -> None:
+    with open(os.path.join(args.run_dir, PLAN_PATH)) as f:
+        plan = json.load(f)
+    with open(os.path.join(args.run_dir, SUMMARY_PATH), encoding="utf-8") as f:
+        summary = f.read()
+    accepted, message = decide_plan(plan, args.run_index, summary)
+    decision(accepted, message, args.message, pending=int(plan["pending"]), **{"max-cost": repr(float(plan["predicted_cost"]))})
+    print(
+        f"{'accepted' if accepted else 'rejected'}: {plan['pending']} jev calls, ${plan['predicted_cost']:.4f}, {plan['lastfm_calls']} Last.fm calls"
+    )
+
+
+def run_preflight_command(args: argparse.Namespace) -> None:
+    with open(args.plan) as f:
+        reason = preflight(json.load(f), args.pending, args.max_cost)
+    write_output("stopped", reason)
+    print(f"stopped: {reason}" if reason else "within the approved plan")
+
+
+def run_index_command(args: argparse.Namespace) -> None:
+    index = next_run_index(read_lines(args.refs), args.issue)
+    if index > MAX_RUN_INDEX:
+        raise SystemExit(f"run index {index} is over {MAX_RUN_INDEX}")
+    write_output("run-index", str(index))
+    print(f"run index {index}")
+
+
+def run_comment_command(args: argparse.Namespace) -> None:
+    with open(os.path.join(args.run_dir, SUMMARY_PATH), encoding="utf-8") as f:
+        summary = f.read()
+    with open(args.output, "w", encoding="utf-8") as f:
+        f.write(render_run_comment(args.issue, args.run_index, args.site_url, os.listdir(args.run_dir), summary))
+
+
+def stopped_comment_command(args: argparse.Namespace) -> None:
+    with open(args.output, "w", encoding="utf-8") as f:
+        f.write(STOPPED[args.reason] + "\n")
+
+
+def non_negative(kind: type):
+    def parse(text: str):
+        try:
+            value = kind(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+        if not math.isfinite(value) or value < 0:
+            raise argparse.ArgumentTypeError(f"not a non-negative number: {text!r}")
+        return value
+
+    return parse
+
+
+def run_index(text: str) -> int:
+    if not re.fullmatch(r"[1-9][0-9]{0,2}", text):
+        raise argparse.ArgumentTypeError(f"not a run index: {text!r}")
+    return int(text)
+
+
+def user_id(text: str) -> int:
+    if not re.fullmatch(r"[1-9][0-9]{0,14}", text):
+        raise argparse.ArgumentTypeError(f"not a user id: {text!r}")
+    return int(text)
 
 
 def issue_number(text: str) -> int:
@@ -162,6 +461,46 @@ def main(argv: list[str] | None = None) -> None:
     comment.add_argument("--site-url", required=True, help="the Pages site's base URL (deploy-pages.yml output page-url)")
     comment.add_argument("--output", required=True, help="where to write the comment (Markdown)")
     comment.set_defaults(handler=comment_command)
+
+    limits = commands.add_parser("run-limits", help="refuse a Run command over the run or dashboard limits")
+    limits.add_argument("--refs", required=True, help="request branch refs, one per line")
+    limits.add_argument("--issues", required=True, help="open requests as JSON lines {number, author, pull_request}")
+    limits.add_argument("--author", required=True, type=user_id, help="numeric user id of the request's author")
+    limits.add_argument("--issue", required=True, type=issue_number, help="request issue number")
+    limits.add_argument("--state", required=True, help="the request's state (open or closed)")
+    limits.add_argument("--message", required=True, help="where to write the comment (Markdown)")
+    limits.set_defaults(handler=run_limits_command)
+    source = commands.add_parser("run-source", help="find the dry run's workflow run and check its playlist is kept")
+    source.add_argument("--commit", required=True, help="the request/<n> commit message")
+    source.add_argument("--artifacts", required=True, help="playlist artifacts as JSON lines {id, expired, run}")
+    source.add_argument("--run-url", required=True, help="<server>/<owner>/<repo>/actions/runs/")
+    source.add_argument("--message", required=True, help="where to write the comment (Markdown)")
+    source.set_defaults(handler=run_source_command)
+    plan = commands.add_parser("run-plan", help="accept or refuse a Run command from its plan-mode prediction")
+    plan.add_argument("--run-dir", required=True, help="the plan-mode run folder (plan.json, summary.md)")
+    plan.add_argument("--run-index", required=True, type=run_index, help="k of request/<n>-run<k>")
+    plan.add_argument("--message", required=True, help="where to write the comment (Markdown)")
+    plan.set_defaults(handler=run_plan_command)
+    pre = commands.add_parser("run-preflight", help="check a fresh prediction against the approved plan")
+    pre.add_argument("--plan", required=True, help="plan.json of a fresh plan-mode prediction")
+    pre.add_argument("--pending", required=True, type=non_negative(int), help="approved jev calls")
+    pre.add_argument("--max-cost", required=True, type=non_negative(float), help="approved predicted cost (USD)")
+    pre.set_defaults(handler=run_preflight_command)
+    index = commands.add_parser("run-index", help="the next free run index of a request")
+    index.add_argument("--refs", required=True, help="request branch refs, one per line")
+    index.add_argument("--issue", required=True, type=issue_number, help="request issue number")
+    index.set_defaults(handler=run_index_command)
+    done = commands.add_parser("run-comment", help="the comment after a published real run")
+    done.add_argument("--run-dir", required=True, help="the real run's run folder")
+    done.add_argument("--issue", required=True, type=issue_number, help="request issue number")
+    done.add_argument("--run-index", required=True, type=run_index, help="k of request/<n>-run<k>")
+    done.add_argument("--site-url", required=True, help="the Pages site's base URL (deploy-pages.yml output page-url)")
+    done.add_argument("--output", required=True, help="where to write the comment (Markdown)")
+    done.set_defaults(handler=run_comment_command)
+    stopped = commands.add_parser("stopped-comment", help="why an approved run sent nothing")
+    stopped.add_argument("--reason", required=True, choices=sorted(STOPPED))
+    stopped.add_argument("--output", required=True, help="where to write the comment (Markdown)")
+    stopped.set_defaults(handler=stopped_comment_command)
     args = parser.parse_args(argv)
     args.handler(args)
 
