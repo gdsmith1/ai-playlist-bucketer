@@ -87,7 +87,10 @@ def _dedupe(names: list[str | None]) -> list[str]:
 
 class LastfmClient:
     """With offline=True (plan mode) it reads the cache only: no API key, no request, no cache writes. Lookups the cache
-    can't answer are recorded in `missing` (kind -> keys) instead, so the calls a real run would make can be predicted."""
+    can't answer are recorded in `missing` (kind -> keys) instead, so the calls a real run would make can be predicted.
+
+    Online, LASTFM_API_KEY is only required once a lookup misses the cache and needs a request: a run whose lookups are
+    all cached (e.g. a real run in CI, which holds only the jev key) works without it."""
 
     def __init__(
         self,
@@ -99,8 +102,6 @@ class LastfmClient:
         self.offline = offline
         self.missing: dict[str, set[str]] = {kind: set() for kind in ("album", "artist", "tag", "cover", "similar")}
         self.api_key = os.environ.get("LASTFM_API_KEY")
-        if not self.api_key and not offline:
-            raise SystemExit("LASTFM_API_KEY is not set (add it to .env)")
         if os.path.dirname(cache_path) and not offline:
             os.makedirs(os.path.dirname(cache_path), exist_ok=True)
         self.cache = JsonCache(cache_path, fresh=refresh)
@@ -130,6 +131,8 @@ class LastfmClient:
         """Return (OK, data) | (NOT_FOUND, None) | (ERROR, None). Raises _NeedsNetwork when offline."""
         if self.offline:
             raise _NeedsNetwork
+        if not self.api_key:
+            raise SystemExit(f"LASTFM_API_KEY is not set (add it to .env); it's needed for lookups missing from {self.cache.path}")
         query = {"method": method, "api_key": self.api_key, "format": "json", "autocorrect": 1, **params}
         backoff = 2.0
         for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
