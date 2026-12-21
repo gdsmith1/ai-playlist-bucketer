@@ -1,6 +1,6 @@
 name: Daily TTL
 
-# Request TTL (#11 section 0.7): once a day,
+# Request TTL: once a day,
 #   - expire: closes open `bucket-request` issues with no activity (updated_at) for 7 days, with a comment, after
 #     cancelling their runs still waiting for approval;
 #   - cleanup: deletes the `request/<n>` and `request/<n>-run<k>` branches and the `lastfm-request-<n>` Actions cache of
