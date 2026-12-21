@@ -127,9 +127,14 @@ class CoverTest(Base):
 
 
 class LastfmTest(Base):
-    def test_missing_key(self):
-        with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(SystemExit):
-            LastfmClient(cache_path=self.cache_path)
+    def test_missing_key_stops_at_the_first_request(self):
+        self.script(lambda p: self.fail("request sent without a key"))
+        with mock.patch.dict(os.environ, {}, clear=True):
+            p = LastfmClient(cache_path=self.cache_path)
+        with self.assertRaisesRegex(SystemExit, "LASTFM_API_KEY is not set"):
+            p.fetch("Kyuss", "Wretch")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(p.stats["calls"], 0)
 
     def test_full_fetch_and_tag_cleanup(self):
         def fn(p):
@@ -352,9 +357,15 @@ class OfflineTest(unittest.TestCase):
         self.addCleanup(network.stop)
         self.p = LastfmClient(cache_path=self.path, offline=True, sleep=self.fail)
 
-    def test_online_still_needs_the_key(self):
-        with self.assertRaisesRegex(SystemExit, "LASTFM_API_KEY"):
-            LastfmClient(cache_path=self.path)
+    def test_online_needs_the_key_only_for_a_request(self):
+        p = LastfmClient(cache_path=self.path, sleep=self.fail)
+        e = p.fetch("Kyuss", "Wretch", similar=True)  # album, cover, artist and similar artists all cached
+        self.assertEqual([t["name"] for t in e.album_tags], ["stoner rock"])
+        self.assertEqual(p.tag_info("stoner rock")["summary"], "Heavy.")
+        self.assertEqual(p.stats["calls"], 0)
+        with self.assertRaisesRegex(SystemExit, "LASTFM_API_KEY is not set"):
+            p.fetch("Sleep", "Holy Mountain")
+        self.assertEqual(p.stats["calls"], 0)
 
     def test_cached_album_is_read_and_nothing_recorded(self):
         e = self.p.fetch("Kyuss", "Wretch (Deluxe Edition)")

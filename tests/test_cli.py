@@ -530,6 +530,27 @@ class CapsTest(unittest.TestCase):
         self.assertEqual(self.sdk.system_one.call_count, 2)
         self.http.assert_not_called()
 
+    def test_real_run_without_a_lastfm_key_when_everything_is_cached(self):
+        """The CI real run: the `jev` environment holds no LASTFM_API_KEY, and the plan guaranteed no Last.fm call."""
+        plan = self.approved_plan()
+        caps = ("--max-jev-calls", str(plan["pending"]), "--max-cost", repr(plan["predicted_cost"]), "--max-minutes", "240")
+        with mock.patch.dict(os.environ):
+            del os.environ["LASTFM_API_KEY"]
+            self.real_run(*caps, "--max-lastfm-calls", "0")
+        self.assertEqual(self.sdk.system_one.call_count, 2)
+        self.http.assert_not_called()
+        self.assertIn("selected_buckets.json", os.listdir("out"))
+
+    def test_run_without_a_lastfm_key_stops_at_the_first_uncached_lookup(self):
+        cache = json.loads(json.dumps(LASTFM_CACHE))
+        del cache["album"]["sleep|dopesmoker"]
+        self.write_lastfm(cache)
+        with mock.patch.dict(os.environ), self.assertRaisesRegex(SystemExit, "LASTFM_API_KEY is not set"):
+            del os.environ["LASTFM_API_KEY"]
+            self.main("--dry-run", "--no-dashboard")
+        self.http.assert_not_called()
+        self.assertIn("**Stopped early:** `LASTFM_API_KEY is not set", read_summary("out"))
+
     def test_each_jev_cap_under_and_equal_score(self):
         plan = self.approved_plan()
         for flag, key in (("--max-jev-calls", "pending"), ("--max-cost", "predicted_cost"), ("--max-minutes", "predicted_minutes")):
