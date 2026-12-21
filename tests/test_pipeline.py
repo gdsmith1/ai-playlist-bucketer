@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from bucketer.pipeline import assign_to_buckets, group_rows, load_rows, matching_buckets, write_buckets
+from bucketer.pipeline import assign_to_buckets, group_rows, is_spotlistr_header, load_rows, matching_buckets, write_buckets
 
 HEADER = "Artist(s) Name , Track Name , Album Name , Release Date , Length , ISRC"
 
@@ -27,6 +27,16 @@ class PipelineTest(unittest.TestCase):
             header, lines = load_rows(path, limit=2)
         self.assertEqual(header, HEADER)
         self.assertEqual([l.split(" , ")[0] for l in lines], ["A", "B"])
+
+    def test_header_check(self):
+        self.assertTrue(is_spotlistr_header("Artist(s) Name,Track Name,Album Name,Release Date,Length,ISRC"))
+        self.assertTrue(is_spotlistr_header("﻿" + HEADER))
+        self.assertFalse(is_spotlistr_header("Artist,Track,Album,Release Date"))
+        path = self.csv(row("A", "1", "X"))
+        with open(path, "w") as f:
+            f.write("Artist,Track,Album,Date\n" + row("A", "1", "X") + "\n")
+        with self.assertRaisesRegex(SystemExit, "Spotlistr header"):
+            load_rows(path)
 
     def test_no_limit_loads_every_row(self):
         path = self.csv(*[row(f"A{i}", "t", f"X{i}") for i in range(100)])

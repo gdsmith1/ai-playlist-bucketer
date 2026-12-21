@@ -9,10 +9,37 @@ from .models import Group
 from .names import clean_album, is_unknown_album, primary_artist
 
 MIN_FIELDS = 4  # artist, track, album, release date
+# Spotlistr's header row. Spotlistr writes it with plain commas but the rows with " , ", so columns are compared stripped.
+SPOTLISTR_COLUMNS = ("Artist(s) Name", "Track Name", "Album Name", "Release Date", "Length", "ISRC")
+
+
+class PlaylistError(ValueError):
+    """The playlist CSV can't be used (wrong header)."""
 
 
 def parse_row(line: str) -> list[str]:
     return [field.strip() for field in line.rstrip("\n").split(" , ")]
+
+
+def is_spotlistr_header(header: str) -> bool:
+    return tuple(column.strip() for column in header.removeprefix("﻿").split(",")) == SPOTLISTR_COLUMNS
+
+
+def split_lines(lines: list[str]) -> tuple[str, list[str]]:
+    """Return (header line, song lines) from the CSV's lines. Raises PlaylistError unless the first line is the
+    Spotlistr header. Blank rows are dropped, and rows too short to hold an album are skipped with a warning."""
+    header = lines[0].rstrip("\n").removeprefix("﻿") if lines else ""
+    if not is_spotlistr_header(header):
+        raise PlaylistError(f"the first line is not the Spotlistr header ({', '.join(SPOTLISTR_COLUMNS)})")
+    data_lines = []
+    for number, line in enumerate(lines[1:], start=2):
+        if not line.strip():
+            continue
+        if len(parse_row(line)) < MIN_FIELDS:
+            print(f"warning: skipping malformed row {number}: {line.rstrip()!r}", file=sys.stderr)
+            continue
+        data_lines.append(line.rstrip("\n"))
+    return header, data_lines
 
 
 def group_key(artist: str, album: str) -> str:
@@ -24,18 +51,13 @@ def group_key(artist: str, album: str) -> str:
 
 def load_rows(csv_path: str, limit: int | None = None, sample: int | None = None, seed: int = 7) -> tuple[str, list[str]]:
     """Return (header line, song lines). `sample` picks N rows at random (original order kept)
-    instead of the first `limit` (None = all rows). Rows too short to hold an album are skipped with a warning."""
+    instead of the first `limit` (None = all rows). Exits unless the header is Spotlistr's (see `split_lines`)."""
     with open(csv_path) as f:
         lines = f.readlines()
-    header = lines[0].rstrip("\n")
-    data_lines = []
-    for number, line in enumerate(lines[1:], start=2):
-        if not line.strip():
-            continue
-        if len(parse_row(line)) < MIN_FIELDS:
-            print(f"warning: skipping malformed row {number}: {line.rstrip()!r}", file=sys.stderr)
-            continue
-        data_lines.append(line.rstrip("\n"))
+    try:
+        header, data_lines = split_lines(lines)
+    except PlaylistError as e:
+        raise SystemExit(f"{csv_path}: {e}") from None
     if sample is not None:
         picked = sorted(random.Random(seed).sample(range(len(data_lines)), min(sample, len(data_lines))))
         return header, [data_lines[i] for i in picked]
