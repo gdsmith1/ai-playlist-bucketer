@@ -1,7 +1,23 @@
 const D=/*DATA*/null;const COLORS=tv("palette");
-function lst(prefix,items,n,sep="; "){if(!tv("truncateLists"))n=items.length;const d=el("div",{className:"ex"},prefix+items.slice(0,n).join(sep));if(items.length>n)d.append(el("details",{},el("summary",{textContent:"+"+(items.length-n)+" more"}),items.slice(n).join(sep)));return d}
+function lst(prefix,items,n,sep="; "){if(!tv("truncateLists"))n=items.length;const d=el("div",{className:"ex"},prefix,...joined(items.slice(0,n),sep));if(items.length>n)d.append(el("details",{},el("summary",{textContent:"+"+(items.length-n)+" more"}),...joined(items.slice(n),sep)));return d}
 const $=id=>document.getElementById(id);
 function el(tag,props,...kids){const e=document.createElement(tag);Object.assign(e,props||{});kids.forEach(k=>e.append(k));return e}
+function joined(items,sep){return items.flatMap((x,i)=>i?[sep,x]:[x])}
+/* Last.fm catalogue links (API terms 2.5): https://www.last.fm/music/<artist>[/<album>]. Each part is percent-encoded like last.fm's canonical URLs
+   (space -> "+", ' -> %27, / -> %2F, e.g. /music/Guns+N%27+Roses, /music/AC%2FDC), and a literal "+" becomes %2B before encoding, so it ends up as
+   %252B the way last.fm writes it (/music/%252B44). D.lastfm_names maps a shown
+   name to the one Last.fm was asked for (primary artist, cleaned album; "" = unknown album, no page); other names, like similar artists, are already Last.fm's. */
+const LFM_NAMES=D.lastfm_names||{artist:{},album:{}};
+function lfmPart(s){return encodeURIComponent(s.replace(/\+/g,"%2B")).replace(/[!'()*]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase()).replace(/%20/g,"+")}
+const lfmName=(map,name)=>Object.hasOwn(map,name)?map[name]:name;
+function lfmUrl(artist,album){const a=lfmName(LFM_NAMES.artist,artist);if(!a)return null;if(album==null)return"https://www.last.fm/music/"+lfmPart(a);
+ const b=lfmName(LFM_NAMES.album,album);return b?"https://www.last.fm/music/"+lfmPart(a)+"/"+lfmPart(b):null}
+function lfm(text,artist,album){const href=lfmUrl(artist,album);if(!href)return document.createTextNode(text);
+ const a=el("a",{className:"lfm",href,target:"_blank",rel:"noopener noreferrer",textContent:text,title:(album==null?artist:artist+" - "+album)+" on Last.fm"});
+ a.onclick=a.onkeydown=e=>e.stopPropagation();return a}
+const lfmArtist=name=>lfm(name,name),lfmAlbum=(artist,album)=>lfm(album,artist,album);
+const lfmArtists=(names,sep=", ")=>joined(names.map(lfmArtist),sep);
+const lfmPair=(artist,album)=>el("span",{},lfmArtist(artist)," - ",lfmAlbum(artist,album));
 function show(tag){const i=D.info[tag];const d=$("detail");d.style.display="block";d.replaceChildren(el("b",{},tag),i?el("span",{}," ("+i.reach.toLocaleString()+" listeners) "+i.summary):el("span",{className:"sub"}," no description on Last.fm"))}
 function art(url,title,cls){if(!url)return el("span",{className:"ph",textContent:"♪",title:title||"no cover on Last.fm"});
  const i=el("img",{src:url,alt:title||"",title:title||"",loading:"lazy",referrerPolicy:"no-referrer"});i.onerror=()=>i.replaceWith(el("span",{className:"ph",textContent:"♪",title:"cover failed to load"}));return i}

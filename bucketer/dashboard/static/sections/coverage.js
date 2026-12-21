@@ -8,6 +8,6 @@
   $("covbars").append(el("div",{className:"bar"},el("span",{className:"t",textContent:b.seed}),el("div",{},f),el("span",{className:"n",textContent:b.songs+" songs"+(b.small?" (small)":"")})))});
  const rows=D.album_records.filter(r=>r.borderline).sort((a,b)=>b.songs-a.songs);
  function drawBord(){$("bordwrap").style.display=$("bord").checked?"block":"none";
-  $("bordbody").replaceChildren(...rows.map(r=>{const t=[r.best_cluster,r.second_best_cluster];return el("tr",{},el("td",{className:"cv"},art(r.cover,r.artist+" - "+r.album)),el("td",{textContent:r.artist+" - "+r.album}),el("td",{textContent:r.songs+" songs"}),
+  $("bordbody").replaceChildren(...rows.map(r=>{const t=[r.best_cluster,r.second_best_cluster];return el("tr",{},el("td",{className:"cv"},art(r.cover,r.artist+" - "+r.album)),el("td",{},lfmPair(r.artist,r.album)),el("td",{textContent:r.songs+" songs"}),
    el("td",{textContent:t.map(s=>s+" "+Math.round(100*r.cluster_fits[s])+"%").join("  vs  ")}))}))}
  $("bord").onchange=drawBord;$("bord").parentNode.append(" ("+rows.length+" albums)");drawBord()}

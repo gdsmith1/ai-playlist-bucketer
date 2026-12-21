@@ -5,7 +5,7 @@ function albumDetail(r){
  const tags=el("div",{className:"dcol"},el("h4",{textContent:"Tags"}),...(r.tags.length?r.tags.map(t=>el("div",{className:"drow"},el("span",{textContent:t.name}),meter(t.weight),el("span",{className:"sub",textContent:pct(t.weight)+" · "+t.source}))):[el("div",{className:"sub",textContent:"no tags"})]));
  const fits=Object.entries(r.cluster_fits).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
  const fit=el("div",{className:"dcol"},el("h4",{textContent:"Fit to buckets"}),...(fits.length?fits.map(([k,v])=>el("div",{className:"drow"},el("span",{textContent:k}),meter(v,"var(--blue)"),el("span",{className:"sub",textContent:pct(v)}))):[el("div",{className:"sub",textContent:"fits no bucket"})]));
- const sim=el("div",{className:"dcol"},el("h4",{textContent:"Similar artists"}),el("div",{className:r.similar.length?"":"sub",textContent:r.similar.length?r.similar.join(", "):"none on Last.fm"}));
+ const sim=el("div",{className:"dcol"},el("h4",{textContent:"Similar artists"}),(r.similar.length?el("div",{},...lfmArtists(r.similar)):el("div",{className:"sub",textContent:"none on Last.fm"})));
  const cols=[tags,fit,sim];
  if(r.jev){const sc=Object.entries(r.jev.scores).sort((a,b)=>b[1]-a[1]);
   cols.splice(2,0,el("div",{className:"dcol"},el("h4",{textContent:"jev scores"}),...sc.map(([k,v])=>el("div",{className:"drow"},el("span",{textContent:k}),meter(Math.max(0,Math.min(1,v)),r.jev.matched.includes(k)?"var(--green)":"var(--muted)"),el("span",{className:"sub",textContent:v.toFixed(2)+(r.jev.matched.includes(k)?" · matched":"")})))))}
@@ -17,7 +17,7 @@ function albumTable(records,host,seed){
   records.slice(0,shown).forEach(r=>{
    const tr=el("tr",{className:"arow",tabIndex:0});let open=null;
    const best=seed?pct(r.cluster_fits[seed]):(r.best_cluster||"");
-   [el("td",{className:"cv"},art(r.cover,r.artist+" - "+r.album)),el("td",{textContent:r.artist}),el("td",{textContent:r.album}),el("td",{textContent:r.songs}),el("td",{textContent:best})].forEach(td=>tr.append(td));
+   [el("td",{className:"cv"},art(r.cover,r.artist+" - "+r.album)),el("td",{},lfmArtist(r.artist)),el("td",{},lfmAlbum(r.artist,r.album)),el("td",{textContent:r.songs}),el("td",{textContent:best})].forEach(td=>tr.append(td));
    const toggle=()=>{if(open){open.remove();open=null;tr.setAttribute("aria-expanded","false")}else{open=el("tr",{className:"adetail"},el("td",{colSpan:5},albumDetail(r)));tr.after(open);tr.setAttribute("aria-expanded","true")}};
    tr.onclick=toggle;tr.onkeydown=e=>{if(e.key=="Enter"||e.key==" "){e.preventDefault();toggle()}};body.append(tr)});
   const head=el("thead",{},el("tr",{},...["","artist","album","songs",seed?"fit":"best bucket"].map(h=>el("th",{textContent:h}))));
