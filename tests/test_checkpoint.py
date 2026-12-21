@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from bucketer import checkpoint
+from bucketer import checkpoint, estimates
 
 CLUSTERS = [
     {
@@ -83,6 +83,11 @@ class ChooseTest(unittest.TestCase):
     def test_no_suggestions_exits(self):
         with self.assertRaisesRegex(SystemExit, "No buckets selected"):
             checkpoint.choose_buckets({}, "all")
+
+    def test_allow_empty_returns_nothing_without_asking(self):
+        with mock.patch.object(checkpoint, "interactive", return_value=True), mock.patch.object(checkpoint, "ask_text") as ask:
+            self.assertEqual(checkpoint.choose_buckets(self.suggested, "none", allow_empty=True), {})
+        ask.assert_not_called()
 
     def test_skip_entry_ignores_ticks_and_uses_custom_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -168,14 +173,16 @@ class CustomFileTest(unittest.TestCase):
             checkpoint.load_custom("nope.json", set(), "runs/x")
 
 
-class ConfirmSpendTest(unittest.TestCase):
-    def jev(self, cached=()):
-        return mock.Mock(is_cached=lambda t: t in cached)
+SPEND_BUCKETS = {"punk": {"description": "Fast punk."}, "doom": {"description": "Slow."}}
 
-    def run_confirm(self, jev, texts, **kw):
+
+class ConfirmSpendTest(unittest.TestCase):
+    def run_confirm(self, texts, cached=(), **kw):
+        pending = estimates.pending_texts(texts, lambda t: t in cached)
+        plan = estimates.predict_plan(len(texts), pending, SPEND_BUCKETS)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            checkpoint.confirm_spend(jev, texts, 2, **kw)
+            checkpoint.confirm_spend(plan, pending, 2, **kw)
         return out.getvalue()
 
     def test_counts_uncached_albums_and_shows_sample_before_asking(self):
@@ -183,11 +190,26 @@ class ConfirmSpendTest(unittest.TestCase):
             mock.patch.object(checkpoint, "interactive", return_value=True),
             mock.patch.object(checkpoint, "ask_confirm", return_value=True) as ask,
         ):
-            out = self.run_confirm(self.jev(cached={"a"}), ["a", "b\nline2", "c"])
+            out = self.run_confirm(["a", "b\nline2", "c"], cached={"a"})
         self.assertIn("2 call(s) needed for 3 album(s) (1 cached), each asking 2 bucket question(s)", out)
         self.assertIn("sample input: b\n", out)
         self.assertNotIn("sample input: a", out)
         ask.assert_called_once()
+
+    def test_shows_predicted_cost_and_minutes_before_asking(self):
+        plan = estimates.predict_plan(3, ["b", "c"], SPEND_BUCKETS)
+        with (
+            mock.patch.object(checkpoint, "interactive", return_value=True),
+            mock.patch.object(checkpoint, "ask_confirm", return_value=True),
+        ):
+            out = self.run_confirm(["a", "b", "c"], cached={"a"})
+        self.assertIn(f"predicted cost: ${plan['predicted_cost']:.4f}, predicted duration: about {plan['predicted_minutes']:.1f} min", out)
+        self.assertLess(out.index("predicted cost"), out.index("sample input"))
+
+    def test_format_plan_mentions_lastfm_calls_only_when_needed(self):
+        plan = {"predicted_cost": 0.01234, "predicted_minutes": 2.04, "lastfm_calls": 0}
+        self.assertEqual(checkpoint.format_plan(plan), "predicted cost: $0.0123, predicted duration: about 2.0 min")
+        self.assertIn("incl. 7 Last.fm call(s)", checkpoint.format_plan({**plan, "lastfm_calls": 7}))
 
     def test_declined_or_cancelled_exits(self):
         for answer in (False, None):
@@ -196,23 +218,23 @@ class ConfirmSpendTest(unittest.TestCase):
                 mock.patch.object(checkpoint, "ask_confirm", return_value=answer),
                 self.assertRaisesRegex(SystemExit, "Nothing was sent to jev"),
             ):
-                self.run_confirm(self.jev(), ["a"])
+                self.run_confirm(["a"])
 
     def test_no_terminal_needs_yes(self):
         with mock.patch.object(checkpoint, "interactive", return_value=False), mock.patch.object(checkpoint, "ask_confirm") as ask:
             with self.assertRaisesRegex(SystemExit, "--yes"):
-                self.run_confirm(self.jev(), ["a"])
-            self.run_confirm(self.jev(), ["a"], yes=True)
+                self.run_confirm(["a"])
+            self.run_confirm(["a"], yes=True)
         ask.assert_not_called()
 
     def test_nothing_to_send_needs_no_confirmation(self):
         with mock.patch.object(checkpoint, "ask_confirm") as ask:
-            out = self.run_confirm(self.jev(cached={"a"}), ["a"])
+            out = self.run_confirm(["a"], cached={"a"})
         self.assertIn("0 call(s) needed", out)
         ask.assert_not_called()
 
     def test_sample_is_limited(self):
-        out = self.run_confirm(self.jev(), ["a", "b", "c", "d", "e"], yes=True)
+        out = self.run_confirm(["a", "b", "c", "d", "e"], yes=True)
         self.assertEqual(out.count("sample input"), checkpoint.SAMPLE_TEXTS)
 
 

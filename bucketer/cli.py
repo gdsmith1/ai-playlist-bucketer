@@ -1,19 +1,22 @@
 import argparse
+import json
 import os
 import time
 from datetime import datetime
 
 from dotenv import load_dotenv
 
-from .checkpoint import choose_buckets, confirm_spend, copy_hint, suggest_buckets, write_recommended, write_selected
+from .checkpoint import choose_buckets, confirm_spend, copy_hint, format_plan, suggest_buckets, write_recommended, write_selected
 from .dashboard import analyze, song_dicts, write_dashboard
 from .demo import build_demo
+from .estimates import LASTFM_MAX_TAGS_PER_RUN, pending_texts, predict_lastfm_calls, predict_plan
 from .formatting import coverage_stats, format_for_jev, format_run_stats
-from .jev import FALLBACK_BUCKET, JevClient
+from .jev import FALLBACK_BUCKET, JevClient, cached_checker
 from .lastfm import LASTFM_CACHE_PATH, LastfmClient
 from .pipeline import assign_to_buckets, group_rows, load_rows, matching_buckets, write_buckets
 
 JEV_CACHE_PATH = "jev_cache.json"
+PLAN_PATH = "plan.json"
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -23,7 +26,12 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--sample", type=int, help="Process N randomly chosen rows (original order kept) instead of the first --limit")
     parser.add_argument("--seed", type=int, default=7, help="Random seed for --sample")
     parser.add_argument("--threshold", type=float, default=0.8, help="Minimum score for an album to be included in a bucket")
-    parser.add_argument("--dry-run", action="store_true", help="Skip jev scoring; only fetch metadata and print what would be sent")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Skip jev scoring; only fetch metadata and print what would be sent. With --select and/or --buckets: plan mode, "
+        "which reads the caches only (no network, no API keys) and writes the predicted spend to plan.json",
+    )
     parser.add_argument(
         "--yes", action="store_true", help="Proceed with the jev calls without asking for confirmation (needed when there is no terminal)"
     )
@@ -76,6 +84,28 @@ def make_run_dir(path: str | None, suffix: str = "") -> str:
     return path
 
 
+def predict_lastfm(lastfm: LastfmClient, similar: bool, dashboard: bool) -> int:
+    """Last.fm calls a real fetch would still make, from what an offline client found missing in the cache."""
+    missing = {kind: len(keys) for kind, keys in lastfm.missing.items()}
+    tags = 0
+    if dashboard:  # tags are looked up for the dashboard only; an unfetched album's tags are unknown, so assume the most
+        tags = LASTFM_MAX_TAGS_PER_RUN if missing["album"] or missing["artist"] else missing["tag"]
+    return predict_lastfm_calls(
+        albums=missing["album"],
+        artists=missing["artist"],
+        tags=tags,
+        similar_artists=missing["similar"] + (missing["artist"] if similar else 0),
+        covers=missing["cover"],
+    )
+
+
+def write_plan(run_dir: str, plan: dict) -> str:
+    path = os.path.join(run_dir, PLAN_PATH)
+    with open(path, "w") as f:
+        json.dump(plan, f, indent=2)
+    return path
+
+
 def main(argv=None) -> None:
     load_dotenv()
     args = parse_args(argv)
@@ -87,7 +117,9 @@ def main(argv=None) -> None:
     if not args.csv_path:
         raise SystemExit("csv_path is required unless --demo is given")
 
-    lastfm = LastfmClient(cache_path=args.lastfm_cache, refresh=args.refresh_lastfm)
+    # Plan mode predicts the spend from the caches alone: no network, no API keys, no prompts.
+    plan_mode = args.dry_run and (args.select is not None or args.buckets is not None)
+    lastfm = LastfmClient(cache_path=args.lastfm_cache, refresh=args.refresh_lastfm, offline=plan_mode)
     header, lines = load_rows(args.csv_path, args.limit, args.sample, args.seed)
 
     run_dir = make_run_dir(args.run_dir)
@@ -118,11 +150,28 @@ def main(argv=None) -> None:
 
     buckets: dict = {}
     jev = None
-    if not args.dry_run:
+    if plan_mode:
+        select = "none" if args.select is None else args.select
+        # Only an explicit --select none without --buckets may choose nothing: the Last.fm-only prediction made before
+        # any buckets exist. Anything else that resolves to no buckets (e.g. --select all with no suggestions) exits.
+        before_buckets = select.strip().lower() == "none" and args.buckets is None
+        buckets = choose_buckets(suggested, select, args.buckets, run_dir, allow_empty=before_buckets)
+        if buckets:
+            print(f"selected buckets: {write_selected(run_dir, buckets)}")
+        # Albums missing from the Last.fm cache have no final jev text yet: each counts as a pending call.
+        fetched = [lastfm.is_cached(g.artist, g.album) for g in groups]
+        known = [text for text, ok in zip(texts, fetched) if ok]
+        pending = pending_texts(known, cached_checker(buckets, args.jev_cache, args.refresh_jev)) if buckets else []
+        lastfm_calls = predict_lastfm(lastfm, args.similar, not args.no_dashboard)
+        plan = predict_plan(len(groups), pending, buckets, unfetched=fetched.count(False), lastfm_calls=lastfm_calls)
+        print(f"plan: {write_plan(run_dir, plan)}")
+        print(f"jev: {plan['pending']} call(s) for {plan['albums']} album(s), Last.fm: {plan['lastfm_calls']} call(s); {format_plan(plan)}")
+    elif not args.dry_run:
         buckets = choose_buckets(suggested, args.select, args.buckets, run_dir)
         print(f"selected buckets: {write_selected(run_dir, buckets)}")
         jev = JevClient(buckets, cache_path=args.jev_cache, refresh=args.refresh_jev)
-        confirm_spend(jev, texts, len(buckets), args.yes)
+        pending = pending_texts(texts, jev.is_cached)
+        confirm_spend(predict_plan(len(texts), pending, buckets), pending, len(buckets), args.yes)
 
     # Pass 2: score with jev.
     destinations: dict[int, list[str]] = {}  # song index -> bucket keys

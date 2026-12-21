@@ -6,8 +6,10 @@ hardcoded here with its source and the date it was last checked. Updating a rate
 
 import json
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
+from .dashboard.analysis import SHOWN_TAGS
+from .formatting import MAX_TEXT_LEN
 from .jev import FALLBACK_BUCKET, question_spec
 from .lastfm import LASTFM_MIN_INTERVAL
 
@@ -33,6 +35,11 @@ JEV_TOKENS_PER_CHAR_TEXT = 0.5
 # Source and reasoning as for JEV_TOKENS_PER_CHAR_TEXT. checked: 2026-12-21
 JEV_TOKENS_PER_CHAR_QUESTION = 0.5
 
+# Characters assumed for the jev text of an album missing from the Last.fm cache, whose tags aren't known yet.
+# Source: MAX_TEXT_LEN in bucketer/formatting.py, the length format_for_jev trims similar artists to, so it errs high.
+# checked: 2026-12-21
+JEV_CHARS_PER_UNFETCHED_TEXT = MAX_TEXT_LEN
+
 # Wall-clock seconds per jev call (calls are sequential).
 # Source: https://docs.typesafe.ai/cookbooks/parallel_questions (one call with 13 questions: 0.24 s) and the consistency
 # cookbooks (mean round trip about 0.1 s). Rounded up to 1.0 s for network distance and our ~10-20 questions per call;
@@ -45,6 +52,10 @@ JEV_SECONDS_PER_CALL = 1.0
 # Source: LastfmClient.lookup_album and lookup_cover in bucketer/lastfm.py; API: https://www.last.fm/api. checked: 2026-12-21
 LASTFM_CALLS_PER_ALBUM = 2
 
+# Calls per cached album entry without a stored cover (written before covers were cached): album.getInfo.
+# Source: LastfmClient.lookup_cover in bucketer/lastfm.py; API: https://www.last.fm/api. checked: 2026-12-21
+LASTFM_CALLS_PER_COVER = 1
+
 # Calls per uncached primary artist: artist.getTopTags + artist.getInfo.
 # Source: LastfmClient.lookup_artist in bucketer/lastfm.py; API: https://www.last.fm/api. checked: 2026-12-21
 LASTFM_CALLS_PER_ARTIST = 2
@@ -56,6 +67,12 @@ LASTFM_CALLS_PER_TAG = 1
 # Extra calls per artist without cached similar artists, only with `--similar`: artist.getSimilar.
 # Source: LastfmClient.lookup_similar in bucketer/lastfm.py; API: https://www.last.fm/api. checked: 2026-12-21
 LASTFM_CALLS_PER_SIMILAR_ARTIST = 1
+
+# Most tags the dashboard looks up per run (one tag.getInfo each): its Top tags chart shows the union of the SHOWN_TAGS
+# most common tags and the SHOWN_TAGS most common specific ones. Used when albums are missing from the cache, since
+# their tags (and so the chart) are unknown until fetched. Source: analyze in bucketer/dashboard/analysis.py.
+# checked: 2026-12-21
+LASTFM_MAX_TAGS_PER_RUN = 2 * SHOWN_TAGS
 
 # Seconds per Last.fm call: the client throttle, imported so there is one source of truth.
 # Source: https://www.last.fm/api/tos (average at most 2 requests per second over 5 minutes). checked: 2026-12-21
@@ -83,17 +100,42 @@ def predict_jev_cost(texts: Iterable[str], buckets: dict) -> float:
     return predict_jev_tokens(texts, buckets) / 1_000_000 * JEV_USD_PER_MTOK_INPUT
 
 
-def predict_lastfm_calls(albums: int = 0, artists: int = 0, tags: int = 0, similar_artists: int = 0) -> int:
-    """Predicted Last.fm calls for the given counts of uncached albums, primary artists, tags and (with `--similar`)
-    artists without cached similar artists."""
+def predict_lastfm_calls(albums: int = 0, artists: int = 0, tags: int = 0, similar_artists: int = 0, covers: int = 0) -> int:
+    """Predicted Last.fm calls for the given counts of uncached albums, primary artists, tags, (with `--similar`)
+    artists without cached similar artists, and cached albums without a stored cover."""
     return (
         albums * LASTFM_CALLS_PER_ALBUM
         + artists * LASTFM_CALLS_PER_ARTIST
         + tags * LASTFM_CALLS_PER_TAG
         + similar_artists * LASTFM_CALLS_PER_SIMILAR_ARTIST
+        + covers * LASTFM_CALLS_PER_COVER
     )
 
 
 def predict_minutes(jev_calls: int = 0, lastfm_calls: int = 0) -> float:
     """Predicted wall-clock minutes for sequential jev and Last.fm calls."""
     return (jev_calls * JEV_SECONDS_PER_CALL + lastfm_calls * LASTFM_SECONDS_PER_CALL) / 60
+
+
+def pending_texts(texts: Iterable[str], is_cached: Callable[[str], bool]) -> list[str]:
+    """The distinct texts (first-seen order) that need a jev call, i.e. are not in the jev score cache."""
+    return [text for text in dict.fromkeys(texts) if not is_cached(text)]
+
+
+def predict_plan(albums: int, pending: list[str], buckets: dict, unfetched: int = 0, lastfm_calls: int = 0) -> dict:
+    """What a run will spend, as written to plan.json and shown before asking to spend.
+
+    `pending` are the uncached jev texts of albums found in the Last.fm cache (see `pending_texts`); `unfetched` albums
+    are missing from it, so each is one more jev call with a text of JEV_CHARS_PER_UNFETCHED_TEXT characters.
+    `lastfm_calls` are the Last.fm calls still needed. With no bucket questions nothing is sent to jev, so pending and
+    cached are 0 and the prediction is Last.fm only. Numbers are not rounded, so caps can compare them exactly."""
+    questions = any(key != FALLBACK_BUCKET for key in buckets)
+    texts = [*pending, *(["x" * JEV_CHARS_PER_UNFETCHED_TEXT] * unfetched)] if questions else []
+    return {
+        "albums": albums,
+        "pending": len(texts),
+        "cached": albums - len(texts) if questions else 0,
+        "predicted_cost": predict_jev_cost(texts, buckets),
+        "predicted_minutes": predict_minutes(jev_calls=len(texts), lastfm_calls=lastfm_calls),
+        "lastfm_calls": lastfm_calls,
+    }
