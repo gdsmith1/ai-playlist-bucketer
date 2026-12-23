@@ -78,7 +78,7 @@ jobs:
           echo "Site size: ${size} bytes" >> "$GITHUB_STEP_SUMMARY"
           [ "$size" -le 1000000000 ] || { echo "::error::site is ${size} bytes, over the 1 GB Pages limit"; exit 1; }
 
-      - uses: actions/upload-pages-artifact@v5.0.0
+      - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: ${{ runner.temp }}/site
           # Unique per attempt, so a re-run never finds an earlier attempt's artifact under the same name.
