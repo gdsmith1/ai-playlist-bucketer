@@ -1,5 +1,5 @@
 [project]
-name = "jev-playlist-bucketer"
+name = "ai-playlist-bucketer"
 # Not maintained: releases are git tags (vX.Y.Z) cut by python-semantic-release, which never commits to main.
 version = "0.0.0"
 description = ""

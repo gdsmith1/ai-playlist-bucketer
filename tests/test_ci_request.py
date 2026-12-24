@@ -38,8 +38,8 @@ WORKFLOW = WORKFLOWS / "dry-run-request.yml"
 RUN_WORKFLOW = WORKFLOWS / "run-command.yml"
 BYPASS = WORKFLOWS / "run-limit-bypass.txt"
 OWNER_ID = 123333011  # gh api users/gdsmith1 --jq .id
-RUNS_URL = "https://github.com/gdsmith1/jev-playlist-bucketer/actions/runs/"
-SITE = "https://gdsmith1.github.io/jev-playlist-bucketer/"
+RUNS_URL = "https://github.com/gdsmith1/ai-playlist-bucketer/actions/runs/"
+SITE = "https://gdsmith1.github.io/ai-playlist-bucketer/"
 
 
 def plan(calls: int = 90, minutes: float = 0.75, albums: int = 2, pending: int = 0, cost: float = 0.0) -> dict:
@@ -143,7 +143,7 @@ class CommentTest(unittest.TestCase):
     def test_comment_has_url_buckets_syntax_and_summary(self):
         recommended = json.dumps({"shoegaze": {"description": "Albums tagged shoegaze."}}, indent=2)
         comment = render_comment(12, SITE, recommended, "## Dry run: 3 songs, 2 albums\n")
-        self.assertIn("https://gdsmith1.github.io/jev-playlist-bucketer/request/12/dashboard.html", comment)
+        self.assertIn("https://gdsmith1.github.io/ai-playlist-bucketer/request/12/dashboard.html", comment)
         self.assertIn(f"```json\n{recommended}\n```", comment)
         self.assertIn("`/run recommended a,b`", comment)
         self.assertTrue(comment.endswith("## Dry run: 3 songs, 2 albums\n"))
@@ -163,7 +163,7 @@ class CommentTest(unittest.TestCase):
 
     def test_site_url_without_trailing_slash(self):
         comment = render_comment(3, SITE.rstrip("/"), "{}", "")
-        self.assertIn("/jev-playlist-bucketer/request/3/dashboard.html", comment)
+        self.assertIn("/ai-playlist-bucketer/request/3/dashboard.html", comment)
 
     def test_long_bucket_lists_are_linked_instead(self):
         recommended = json.dumps({f"b{i}": {"description": "x" * 100} for i in range(1000)})
@@ -376,7 +376,7 @@ class RunSourceTest(unittest.TestCase):
 
     def test_refuses_other_repositories_and_odd_messages(self):
         messages = (
-            self.MESSAGE.replace("gdsmith1/jev-playlist-bucketer", "someone/else"),
+            self.MESSAGE.replace("gdsmith1/ai-playlist-bucketer", "someone/else"),
             "request/12: dry run\n",
             self.MESSAGE + f"Workflow run: {RUNS_URL}1\n",
             self.MESSAGE.replace("4242", "4242x"),
@@ -386,7 +386,7 @@ class RunSourceTest(unittest.TestCase):
             with self.subTest(message=message), self.assertRaises(SystemExit):
                 dry_run_id(message, RUNS_URL)
         with self.assertRaises(SystemExit):
-            dry_run_id(self.MESSAGE, "https://github.com/gdsmith1/jev-playlist-bucketer/")
+            dry_run_id(self.MESSAGE, "https://github.com/gdsmith1/ai-playlist-bucketer/")
 
     def test_playlist_must_be_kept_by_that_run(self):
         rows = [{"id": 1, "expired": True, "run": 4242}, {"id": 2, "expired": False, "run": 99}]
@@ -440,9 +440,9 @@ class RunCommentTest(unittest.TestCase):
         files = ["dashboard.html", "summary.md", "selected_buckets.json", "post_rock.csv", "other.csv", "a b.csv", "X.csv", ".csv"]
         comment = render_run_comment(12, 2, SITE, files, "## Real run: 3 songs, 2 albums\n")
         self.assertIn("Run 2 is done", comment)
-        self.assertIn("https://gdsmith1.github.io/jev-playlist-bucketer/request/12-run2/dashboard.html", comment)
-        self.assertIn("- [other.csv](https://gdsmith1.github.io/jev-playlist-bucketer/request/12-run2/other.csv)\n", comment)
-        self.assertIn("- [post_rock.csv](https://gdsmith1.github.io/jev-playlist-bucketer/request/12-run2/post_rock.csv)", comment)
+        self.assertIn("https://gdsmith1.github.io/ai-playlist-bucketer/request/12-run2/dashboard.html", comment)
+        self.assertIn("- [other.csv](https://gdsmith1.github.io/ai-playlist-bucketer/request/12-run2/other.csv)\n", comment)
+        self.assertIn("- [post_rock.csv](https://gdsmith1.github.io/ai-playlist-bucketer/request/12-run2/post_rock.csv)", comment)
         for name in ("a b.csv", "X.csv", "[.csv]"):
             self.assertNotIn(name, comment)
         self.assertLess(comment.index("other.csv"), comment.index("post_rock.csv"))

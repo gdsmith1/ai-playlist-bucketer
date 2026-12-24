@@ -1,4 +1,4 @@
-# jev-playlist-bucketer
+# ai-playlist-bucketer
 
 Sorts a playlist into genre buckets. You give it a CSV export of your playlist and get back one CSV per bucket, plus a dashboard page that shows how your music groups together.
 
@@ -52,8 +52,8 @@ You need:
 Clone only the `main` branch, since the repo also holds public `request/*` branches with other people's results:
 
 ```
-git clone --single-branch --branch main https://github.com/gdsmith1/jev-playlist-bucketer.git
-cd jev-playlist-bucketer
+git clone --single-branch --branch main https://github.com/gdsmith1/ai-playlist-bucketer.git
+cd ai-playlist-bucketer
 uv sync
 ```
 
