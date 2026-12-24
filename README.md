@@ -112,7 +112,7 @@ You can have your playlist bucketed without cloning the repo or holding API keys
 **Limits.**
 - A dry run is refused over 8,000 Last.fm calls or 4 hours.
 - A real run is refused over $1.00 of predicted `jev` cost or 4 hours, and can't spend more than the plan the owner approved.
-- At most 3 real runs per requester across their open requests.
+- At most 3 real runs per requester across their open requests (listed users, such as the owner, are exempt).
 - At most 10 dashboards live at once; new requests are refused until one expires.
 
 **Expiry.** A request with no activity for 7 days is closed (runs still waiting for approval are cancelled). About 7 days after a request closes, its branches and dashboards are deleted.

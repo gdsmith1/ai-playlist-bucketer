@@ -1,0 +1,10 @@
+# Users exempt from the limit of 3 real runs per requester across their open requests (MAX_REAL_RUNS in
+# bucketer/ci_request.py). run-command.yml passes this file to `ci_request run-limits --bypass` from the default
+# branch's checkout, never from a request branch.
+#
+# Only that count is bypassed. A listed user's Run commands still need the owner's approval and are still refused
+# over 10 live dashboards (MAX_DASHBOARDS), over the cost and minutes caps or when any Last.fm call is predicted.
+#
+# One user per line: the numeric user id (`gh api users/<login> --jq .id`, so a renamed account still matches), then
+# `# <login>`. Blank lines and lines starting with # are ignored; any other line fails the plan job.
+123333011 # gdsmith1

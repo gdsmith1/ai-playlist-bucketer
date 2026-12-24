@@ -23,6 +23,7 @@ from bucketer.ci_request import (
     live_dashboards,
     next_run_index,
     outcome,
+    parse_bypass,
     playlist_kept,
     preflight,
     render_comment,
@@ -35,6 +36,8 @@ from bucketer.ci_request import (
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 WORKFLOW = WORKFLOWS / "dry-run-request.yml"
 RUN_WORKFLOW = WORKFLOWS / "run-command.yml"
+BYPASS = WORKFLOWS / "run-limit-bypass.txt"
+OWNER_ID = 123333011  # gh api users/gdsmith1 --jq .id
 RUNS_URL = "https://github.com/gdsmith1/jev-playlist-bucketer/actions/runs/"
 SITE = "https://gdsmith1.github.io/jev-playlist-bucketer/"
 
@@ -273,6 +276,17 @@ class RunLimitsTest(unittest.TestCase):
         accepted, _, _ = decide_limits(refs("12", "12-run1", "12-run2", "12-run3"), set(), 12, "open")
         self.assertFalse(accepted)
 
+    def test_a_listed_requester_skips_only_the_real_run_count(self):
+        branches = refs("12", "12-run1", "12-run2", "7", "7-run1")
+        self.assertFalse(decide_limits(branches, {12, 7}, 12, "open")[0])
+        self.assertEqual(decide_limits(branches, {12, 7}, 12, "open", bypass=True), (True, "", 3))
+        full = refs("12", "12-run1", "12-run2", "12-run3", *[f"{n}" for n in range(20, 26)])
+        accepted, message, _ = decide_limits(full, {12}, 12, "open", bypass=True)
+        self.assertFalse(accepted)
+        self.assertIn("10 dashboards are already online", message)
+        self.assertFalse(decide_limits(refs("12"), {12}, 12, "closed", bypass=True)[0])
+        self.assertFalse(decide_limits(refs("12", "12-run999"), {12}, 12, "open", bypass=True)[0])
+
     def test_refuses_with_ten_live_dashboards_dry_or_real(self):
         branches = refs("12", "12-run1", *[f"{n}" for n in range(20, 26)], "20-run1", "21-run1")
         self.assertEqual(len(branches), MAX_DASHBOARDS)
@@ -292,6 +306,22 @@ class RunLimitsTest(unittest.TestCase):
         for bad in ({"number": "12", "author": 501}, {"number": 12, "author": None}, {"number": 12}):
             with self.assertRaises(ValueError):
                 requester_issues([bad], 501)
+
+
+class BypassTest(unittest.TestCase):
+    def test_parses_ids_and_ignores_comments_and_blank_lines(self):
+        text = "# header\n\n  # indented comment\n501 # someone\n77\t#\tother-user\n501 # someone\n"
+        self.assertEqual(parse_bypass(text), {501, 77})
+        self.assertEqual(parse_bypass(""), set())
+
+    def test_refuses_malformed_lines_without_echoing_them(self):
+        for line in ("501", "501 #", "501 someone", "0 # zero", "-5 # neg", "5x # bad", "501 # some one", "501 # -dash", "@x # y"):
+            with self.subTest(line=line), self.assertRaises(ValueError) as caught:
+                parse_bypass(f"# ok\n{line}\n")
+            self.assertEqual(str(caught.exception), "bypass file line 2 is not '<user id> # <login>'")
+
+    def test_checked_in_file_lists_the_owner(self):
+        self.assertIn(OWNER_ID, parse_bypass(BYPASS.read_text(encoding="utf-8")))
 
 
 class RunSourceTest(unittest.TestCase):
@@ -472,12 +502,13 @@ class RunCommandTest(unittest.TestCase):
     def outputs(self) -> dict[str, str]:
         return dict(line.split("=", 1) for line in self.output.read_text().splitlines())
 
-    def limits(self, branches: list[str], rows: list[dict], state: str = "open") -> dict[str, str]:
+    def limits(self, branches: list[str], rows: list[dict], state: str = "open", bypass: str = "") -> dict[str, str]:
         (self.path / "refs.txt").write_text("".join(f"{ref}\n" for ref in branches))
         (self.path / "open.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+        (self.path / "bypass.txt").write_text(bypass)
         ci_request.main(
             ["run-limits", "--refs", str(self.path / "refs.txt"), "--issues", str(self.path / "open.jsonl"), "--author", "501"]
-            + ["--issue", "12", "--state", state, "--message", str(self.message)]
+            + ["--bypass", str(self.path / "bypass.txt"), "--issue", "12", "--state", state, "--message", str(self.message)]
         )
         return self.outputs()
 
@@ -488,6 +519,16 @@ class RunCommandTest(unittest.TestCase):
         self.output.unlink()
         self.assertEqual(self.limits(refs("12"), rows, state="closed"), {"accepted": "false"})
         self.assertIn("closed", self.message.read_text())
+
+    def test_run_limits_bypass(self):
+        rows = [{"number": 12, "author": 501, "pull_request": False}]
+        branches = refs("12", "12-run1", "12-run2", "12-run3")
+        self.assertEqual(self.limits(branches, rows, bypass="77 # other\n"), {"accepted": "false"})
+        self.assertIn("already have 3 real runs", self.message.read_text())
+        self.output.unlink()
+        self.assertEqual(self.limits(branches, rows, bypass="# list\n501 # requester\n"), {"accepted": "true", "run-index": "4"})
+        with self.assertRaises(ValueError):
+            self.limits(branches, rows, bypass="501\n")
 
     def test_run_source(self):
         (self.path / "commit.txt").write_text(RunSourceTest.MESSAGE)
@@ -528,7 +569,8 @@ class RunCommandTest(unittest.TestCase):
             ["run-preflight", "--plan", "p", "--pending", "1", "--max-cost", "inf"],
             ["run-plan", "--run-dir", ".", "--run-index", "0", "--message", "m"],
             ["run-comment", "--run-dir", ".", "--issue", "1", "--run-index", "1000", "--site-url", SITE, "--output", "o"],
-            ["run-limits", "--refs", "r", "--issues", "i", "--author", "x", "--issue", "1", "--state", "open", "--message", "m"],
+            ["run-limits", "--refs", "r", "--issues", "i", "--author", "x", "--bypass", "b"]
+            + ["--issue", "1", "--state", "open", "--message", "m"],
             ["stopped-comment", "--reason", "other", "--output", "o"],
         ):
             with self.subTest(argv=argv), self.assertRaises(SystemExit), mock.patch("sys.stderr"):
@@ -575,6 +617,12 @@ class RunWorkflowTest(unittest.TestCase):
         self.assertEqual(sum(block.count("--yes") for block in run_blocks(self.text)), 1)
         self.assertIn("PENDING: ${{ needs.plan.outputs.pending }}", self.text)
         self.assertIn("MAX_COST: ${{ needs.plan.outputs.max-cost }}", self.text)
+
+    def test_bypass_list_comes_from_the_default_branch_checkout(self):
+        plan_job = self.text[self.text.index("\n  plan:\n") : self.text.index("\n  real-run:\n")]
+        limits = plan_job.index("--bypass .github/workflows/run-limit-bypass.txt ")
+        self.assertLess(limits, plan_job.index("path: dry\n"))
+        self.assertEqual(plan_job.count("--bypass "), 1)
 
     def test_only_created_comments_trigger_it(self):
         self.assertRegex(self.text, r"(?m)^  issue_comment:\n    types: \[created\]\n")

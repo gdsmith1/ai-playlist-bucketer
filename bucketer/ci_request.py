@@ -19,11 +19,12 @@ $GITHUB_OUTPUT, writes the comment to --message and exits 0 either way; only mal
 Requester text never reaches them: the comment itself is parsed by `ci_inputs run`, and they read refs, numbers from the
 API, our own commit message, plan.json and summary.md.
 
-`run-limits --refs PATH --issues PATH --author ID --issue N --state STATE --message PATH` (before anything else): refuses a
-closed request, one without a dry run yet (no `request/<n>` in --refs), a requester who already has MAX_REAL_RUNS real
-runs (`request/<m>-run<k>` branches of their open requests; --issues is JSON lines `{number, author, pull_request}`
-with `author` the numeric user id) and MAX_DASHBOARDS live dashboards (every `request/*` branch, dry or real). Outputs
-`run-index`, the next free k of `request/<n>-run<k>`.
+`run-limits --refs PATH --issues PATH --author ID --bypass PATH --issue N --state STATE --message PATH` (before anything
+else): refuses a closed request, one without a dry run yet (no `request/<n>` in --refs), a requester who already has
+MAX_REAL_RUNS real runs (`request/<m>-run<k>` branches of their open requests; --issues is JSON lines
+`{number, author, pull_request}` with `author` the numeric user id) unless --author is listed in --bypass (see
+`parse_bypass`; the workflow passes .github/workflows/run-limit-bypass.txt from the default branch), and MAX_DASHBOARDS
+live dashboards (every `request/*` branch, dry or real). Outputs `run-index`, the next free k of `request/<n>-run<k>`.
 
 `run-source --commit PATH --artifacts PATH --run-url URL --message PATH`: finds the dry run's workflow run from the
 `Workflow run:` line publish.yml writes into the `request/<n>` commit message (--run-url is
@@ -83,6 +84,8 @@ REQUEST_REF = re.compile(r"refs/heads/request/([1-9][0-9]{0,8})(?:-run([1-9][0-9
 MAX_COST = 1.00
 MAX_REAL_RUNS = 3
 MAX_RUN_INDEX = 999  # publish.yml accepts run indexes of up to three digits
+USER_ID = r"[1-9][0-9]{0,14}"
+BYPASS_ENTRY = re.compile(rf"({USER_ID})[ \t]+#[ \t]*[A-Za-z0-9](?:-?[A-Za-z0-9]){{0,38}}")
 SITE_URL = re.compile(r"https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9._-]+)*/?")
 RECOMMENDED_PATH = "recommended_buckets.json"
 SUMMARY_PATH = "summary.md"
@@ -293,15 +296,32 @@ def requester_issues(rows: list[dict], author: int) -> set[int]:
     return numbers
 
 
-def decide_limits(refs: list[str], issues: set[int], issue: int, state: str) -> tuple[bool, str, int]:
-    """(accepted, comment, run index) for a Run command on `issue`; `issues` are the requester's open requests."""
+def parse_bypass(text: str) -> set[int]:
+    """User ids from the run-limit bypass file: `<id> # <login>` lines; blank lines and `#` lines are ignored."""
+    ids = set()
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = BYPASS_ENTRY.fullmatch(line)
+        if not match:
+            raise ValueError(f"bypass file line {number} is not '<user id> # <login>'")
+        ids.add(int(match.group(1)))
+    return ids
+
+
+def decide_limits(refs: list[str], issues: set[int], issue: int, state: str, bypass: bool = False) -> tuple[bool, str, int]:
+    """(accepted, comment, run index) for a Run command on `issue`; `issues` are the requester's open requests.
+
+    `bypass` skips only the MAX_REAL_RUNS check; MAX_RUN_INDEX (a branch-name limit) applies to everyone.
+    """
     branches = request_branches(refs)
     if state != "open":
         return False, REQUEST_CLOSED, 0
     if (issue, 0) not in branches:
         return False, NO_DRY_RUN, 0
     runs = sum(1 for n, k in branches if k and (n in issues or n == issue))
-    if runs >= MAX_REAL_RUNS:
+    if runs >= MAX_REAL_RUNS and not bypass:
         return False, TOO_MANY_RUNS.format(runs=runs, limit=MAX_REAL_RUNS), 0
     if len(branches) >= MAX_DASHBOARDS:
         return False, TOO_MANY_RUN_DASHBOARDS.format(limit=MAX_DASHBOARDS), 0
@@ -461,7 +481,9 @@ def decision(accepted: bool, message: str, path: str, **outputs: object) -> None
 def run_limits_command(args: argparse.Namespace) -> None:
     refs = read_lines(args.refs)
     issues = requester_issues(read_objects(args.issues), args.author)
-    accepted, message, index = decide_limits(refs, issues, args.issue, args.state)
+    with open(args.bypass, encoding="utf-8") as f:
+        bypass = args.author in parse_bypass(f.read())
+    accepted, message, index = decide_limits(refs, issues, args.issue, args.state, bypass)
     decision(accepted, message, args.message, **{"run-index": index})
     print(f"{'accepted' if accepted else 'rejected'}: {len(request_branches(refs))} request branches, next run index {index}")
 
@@ -541,7 +563,7 @@ def run_index(text: str) -> int:
 
 
 def user_id(text: str) -> int:
-    if not re.fullmatch(r"[1-9][0-9]{0,14}", text):
+    if not re.fullmatch(USER_ID, text):
         raise argparse.ArgumentTypeError(f"not a user id: {text!r}")
     return int(text)
 
@@ -571,6 +593,7 @@ def main(argv: list[str] | None = None) -> None:
     limits.add_argument("--refs", required=True, help="request branch refs, one per line")
     limits.add_argument("--issues", required=True, help="open requests as JSON lines {number, author, pull_request}")
     limits.add_argument("--author", required=True, type=user_id, help="numeric user id of the request's author")
+    limits.add_argument("--bypass", required=True, help="user ids exempt from MAX_REAL_RUNS, one '<id> # <login>' per line")
     limits.add_argument("--issue", required=True, type=issue_number, help="request issue number")
     limits.add_argument("--state", required=True, help="the request's state (open or closed)")
     limits.add_argument("--message", required=True, help="where to write the comment (Markdown)")
