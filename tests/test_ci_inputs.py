@@ -5,6 +5,8 @@ import unittest
 from unittest import mock
 
 import requests
+from requests.models import REDIRECT_STATI
+from requests.structures import CaseInsensitiveDict
 
 from bucketer import ci_inputs
 from bucketer.ci_inputs import Rejected, download, find_upload, validate_csv
@@ -39,8 +41,12 @@ CSV = (
 class FakeResponse:
     def __init__(self, chunks=None, status=200, headers=None, error=None):
         self.chunks = [CSV.encode()] if chunks is None else chunks
-        self.status_code, self.headers, self.error = status, headers or {}, error
+        self.status_code, self.headers, self.error = status, CaseInsensitiveDict(headers), error
         self.read = 0
+
+    @property
+    def is_redirect(self):
+        return "location" in self.headers and self.status_code in REDIRECT_STATI
 
     def __enter__(self):
         return self
@@ -60,6 +66,13 @@ def session_returning(response):
     session = mock.Mock()
     session.get.return_value = response
     return session
+
+
+FILE_HOST_URL = "https://objects.githubusercontent.com/github-production-repository-file-0/1/24680135"
+
+
+def redirect(location, status=302):
+    return FakeResponse(chunks=[], status=status, headers={"Location": location})
 
 
 class FindUploadTest(unittest.TestCase):
@@ -114,13 +127,58 @@ class DownloadTest(unittest.TestCase):
     def test_fetches_the_github_url_without_auth(self):
         session = session_returning(FakeResponse())
         self.assertEqual(download(URL, session), CSV.encode())
-        session.get.assert_called_once_with(URL, stream=True, timeout=ci_inputs.TIMEOUT, allow_redirects=True)
+        session.get.assert_called_once_with(URL, stream=True, timeout=ci_inputs.TIMEOUT, allow_redirects=False)
 
-    def test_session_ignores_netrc_and_limits_redirects(self):
+    def test_session_ignores_netrc(self):
         session = ci_inputs.make_session()
         self.assertFalse(session.trust_env)
-        self.assertEqual(session.max_redirects, ci_inputs.MAX_REDIRECTS)
         self.assertNotIn("Authorization", session.headers)
+
+    def test_follows_redirects_to_the_file_host(self):
+        for location, final in [
+            (FILE_HOST_URL + "?X-Amz-Signature=abc", FILE_HOST_URL + "?X-Amz-Signature=abc"),
+            ("/user-attachments/files/24680135/moved.csv", "https://github.com/user-attachments/files/24680135/moved.csv"),
+        ]:
+            with self.subTest(location=location):
+                session = mock.Mock()
+                session.get.side_effect = [redirect(location), FakeResponse()]
+                self.assertEqual(download(URL, session), CSV.encode())
+                kwargs = {"stream": True, "timeout": ci_inputs.TIMEOUT, "allow_redirects": False}
+                self.assertEqual(session.get.call_args_list, [mock.call(URL, **kwargs), mock.call(final, **kwargs)])
+
+    def test_refuses_redirects_off_the_allow_list(self):
+        for location in [
+            "https://evil.example/playlist.csv",
+            "http://objects.githubusercontent.com/github-production-repository-file-0/1/24680135",
+            "https://objects.githubusercontent.com.evil.example/x",
+            "https://user@objects.githubusercontent.com/x",
+            "https://objects.githubusercontent.com:8443/x",
+            "//evil.example/x",
+            "https://[objects.githubusercontent.com/x",
+        ]:
+            with self.subTest(location=location):
+                session = mock.Mock()
+                session.get.side_effect = [redirect(location), FakeResponse()]
+                with self.assertRaises(Rejected) as ctx:
+                    download(URL, session)
+                self.assertEqual(str(ctx.exception), ci_inputs.BAD_REDIRECT)
+                self.assertEqual(session.get.call_count, 1)
+
+    def test_refuses_a_fourth_redirect(self):
+        session = mock.Mock()
+        session.get.side_effect = [redirect(FILE_HOST_URL, status) for status in (301, 302, 307, 308)] + [FakeResponse()]
+        with self.assertRaises(Rejected) as ctx:
+            download(URL, session)
+        self.assertEqual(str(ctx.exception), ci_inputs.BAD_REDIRECT)
+        self.assertEqual(session.get.call_count, ci_inputs.MAX_REDIRECTS + 1)
+
+    def test_redirect_message_never_echoes_the_location(self):
+        session = mock.Mock()
+        session.get.side_effect = [redirect("https://evil.example/@someone")]
+        with self.assertRaises(Rejected) as ctx:
+            download(URL, session)
+        self.assertNotIn("someone", str(ctx.exception))
+        self.assertNotIn("evil", str(ctx.exception))
 
     def test_refuses_unchecked_url(self):
         session = session_returning(FakeResponse())
@@ -205,7 +263,7 @@ class MainTest(unittest.TestCase):
 
     def test_real_body_accepted(self):
         self.assertEqual(self.run_main(REAL_BODY, FakeResponse()), "accepted=true\n")
-        self.session.get.assert_called_once_with(REAL_URL, stream=True, timeout=ci_inputs.TIMEOUT, allow_redirects=True)
+        self.session.get.assert_called_once_with(REAL_URL, stream=True, timeout=ci_inputs.TIMEOUT, allow_redirects=False)
         with open(self.csv, newline="") as f:
             self.assertEqual(f.read(), CSV)
 
@@ -285,7 +343,7 @@ class RunMainTest(unittest.TestCase):
 
     def test_custom_only_attachment(self):
         self.accepted(f"/run\n\n{ATTACHED}\n", "", {"desert": {"description": "Heavy, fuzzy desert rock."}})
-        self.session.get.assert_called_once_with(JSON_URL, stream=True, timeout=ci_inputs.TIMEOUT, allow_redirects=True)
+        self.session.get.assert_called_once_with(JSON_URL, stream=True, timeout=ci_inputs.TIMEOUT, allow_redirects=False)
         bom = FakeResponse(chunks=[b"\xef\xbb\xbf" + json.dumps(CUSTOM).encode()])
         self.accepted(f"/run\n{ATTACHED}", "", {"desert": {"description": "Heavy, fuzzy desert rock."}}, response=bom)
 
@@ -364,6 +422,8 @@ class RunMainTest(unittest.TestCase):
         self.assertEqual(self.rejected(f"/run\n{ATTACHED}", FakeResponse(status=404)), ci_inputs.CUSTOM_DOWNLOAD_FAILED)
         failing = FakeResponse(error=requests.ConnectionError())
         self.assertEqual(self.rejected(f"/run\n{ATTACHED}", failing), ci_inputs.CUSTOM_DOWNLOAD_FAILED)
+        moved = redirect("https://evil.example/custom.json")
+        self.assertEqual(self.rejected(f"/run\n{ATTACHED}", moved), ci_inputs.CUSTOM_BAD_REDIRECT)
 
     def test_two_custom_sources(self):
         second = "https://github.com/user-attachments/files/24680200/more.json"

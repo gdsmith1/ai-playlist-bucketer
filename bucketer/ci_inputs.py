@@ -8,7 +8,8 @@ to --message.
 `request --csv PATH --message PATH` reads the issue body from ISSUE_BODY, finds the playlist upload under the form's
 "Playlist CSV" heading, downloads it from GitHub and validates it. Accepted: the CSV is written to --csv. An upload link is
 `https://github.com/user-attachments/files/<numeric id>/<name>`; on a public repo it downloads without auth, through one
-redirect to a pre-signed `objects.githubusercontent.com` URL.
+redirect to a pre-signed `objects.githubusercontent.com` URL. Redirects are followed by hand, at most MAX_REDIRECTS, each
+checked before it is requested: only https URLs on ALLOWED_HOSTS; any other target is refused with a fixed message.
 
 `run --recommended PATH --custom PATH --message PATH` reads a Run command comment from COMMENT_BODY and the request's
 recommended buckets from --recommended (`recommended_buckets.json` on `request/<n>`). Accepted comments:
@@ -40,6 +41,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -58,7 +60,8 @@ ATTACHMENT_URL = re.compile(r"https://github\.com/user-attachments/files/\d+/[^/
 MAX_BYTES = 5 * 1024 * 1024
 TIMEOUT = (10, 30)  # connect, read (seconds per socket operation)
 DEADLINE = 120  # seconds for the whole download
-MAX_REDIRECTS = 3  # github.com redirects once, to a pre-signed URL valid for about 5 minutes
+MAX_REDIRECTS = 3
+ALLOWED_HOSTS = frozenset({"github.com", "objects.githubusercontent.com"})  # matched against the whole netloc
 CHUNK = 64 * 1024
 
 HEADING = re.compile(r"###\s+(.*?)\s*")
@@ -72,6 +75,10 @@ WRONG_HOST = (
 )
 TOO_BIG = f"The playlist CSV is larger than {MAX_BYTES // (1024 * 1024)} MB. {AGAIN}"
 DOWNLOAD_FAILED = "The playlist CSV couldn't be downloaded from GitHub. The owner can re-run the check."
+BAD_REDIRECT = (
+    "GitHub redirected the playlist CSV download too often or away from its file host, so it wasn't downloaded. "
+    "The owner has to look into it."
+)
 NOT_UTF8 = f"The playlist CSV isn't UTF-8 text. {AGAIN}"
 WRONG_HEADER = (
     f"The playlist CSV doesn't start with the Spotlistr header `{','.join(SPOTLISTR_COLUMNS)}`. "
@@ -109,13 +116,22 @@ CUSTOM_WRONG_HOST = (
 NOT_JSON_FILE = f"The attached custom bucket file must be a `.json` file. {RETRY}"
 CUSTOM_TOO_BIG = f"The custom bucket file is larger than {MAX_BYTES // (1024 * 1024)} MB. {RETRY}"
 CUSTOM_DOWNLOAD_FAILED = "The custom bucket file couldn't be downloaded from GitHub. The owner can re-run the check."
+CUSTOM_BAD_REDIRECT = (
+    "GitHub redirected the custom bucket file download too often or away from its file host, so it wasn't downloaded. "
+    "The owner has to look into it."
+)
 MALFORMED_JSON = f"The custom buckets aren't a valid JSON object like {CUSTOM_EXAMPLE}. {RETRY}"
 BAD_NAME = "Custom bucket names may only use lowercase letters and digits joined by single underscores, like `post_rock`. " + RETRY
 INVALID_CUSTOM = (
     'Every custom bucket needs a non-empty `"description"`, and a custom bucket can\'t reuse the name of a recommended '
     f"bucket you selected. {RETRY}"
 )
-CUSTOM_DOWNLOAD_ERRORS = {TOO_BIG: CUSTOM_TOO_BIG, DOWNLOAD_FAILED: CUSTOM_DOWNLOAD_FAILED, WRONG_HOST: CUSTOM_WRONG_HOST}
+CUSTOM_DOWNLOAD_ERRORS = {
+    TOO_BIG: CUSTOM_TOO_BIG,
+    DOWNLOAD_FAILED: CUSTOM_DOWNLOAD_FAILED,
+    WRONG_HOST: CUSTOM_WRONG_HOST,
+    BAD_REDIRECT: CUSTOM_BAD_REDIRECT,
+}
 
 
 class Rejected(Exception):
@@ -149,32 +165,54 @@ def find_upload(body: str) -> str:
 def make_session() -> requests.Session:
     session = requests.Session()
     session.trust_env = False  # no ~/.netrc credentials and no proxy settings from the environment
-    session.max_redirects = MAX_REDIRECTS
     return session
 
 
+def redirect_target(url: str, location: str) -> str:
+    """`location` resolved against `url`, refused unless it is an https URL on ALLOWED_HOSTS."""
+    try:
+        target = urljoin(url, location)
+        parts = urlsplit(target)
+    except ValueError:
+        raise Rejected(BAD_REDIRECT) from None
+    if parts.scheme != "https" or parts.netloc not in ALLOWED_HOSTS:
+        raise Rejected(BAD_REDIRECT)
+    return target
+
+
+def read_body(response: requests.Response, deadline: float) -> bytes:
+    if response.status_code != 200:
+        raise Rejected(DOWNLOAD_FAILED)
+    length = response.headers.get("Content-Length", "")
+    if length.isdigit() and int(length) > MAX_BYTES:
+        raise Rejected(TOO_BIG)
+    data = bytearray()
+    for chunk in response.iter_content(CHUNK):
+        data += chunk
+        if len(data) > MAX_BYTES:
+            raise Rejected(TOO_BIG)
+        if time.monotonic() > deadline:
+            raise Rejected(DOWNLOAD_FAILED)
+    return bytes(data)
+
+
 def download(url: str, session: requests.Session) -> bytes:
-    """Fetch an attachment URL already checked by `find_upload`, stopping past MAX_BYTES. No auth header is sent."""
+    """Fetch an attachment URL already checked by `find_upload`, stopping past MAX_BYTES. No auth header is sent, and
+    each redirect is checked by `redirect_target` before it is requested."""
     if not ATTACHMENT_URL.fullmatch(url):
         raise Rejected(WRONG_HOST)
     deadline = time.monotonic() + DEADLINE
     try:
-        with session.get(url, stream=True, timeout=TIMEOUT, allow_redirects=True) as response:
-            if response.status_code != 200:
+        for _ in range(MAX_REDIRECTS + 1):
+            if time.monotonic() > deadline:
                 raise Rejected(DOWNLOAD_FAILED)
-            length = response.headers.get("Content-Length", "")
-            if length.isdigit() and int(length) > MAX_BYTES:
-                raise Rejected(TOO_BIG)
-            data = bytearray()
-            for chunk in response.iter_content(CHUNK):
-                data += chunk
-                if len(data) > MAX_BYTES:
-                    raise Rejected(TOO_BIG)
-                if time.monotonic() > deadline:
-                    raise Rejected(DOWNLOAD_FAILED)
+            with session.get(url, stream=True, timeout=TIMEOUT, allow_redirects=False) as response:
+                if not response.is_redirect:
+                    return read_body(response, deadline)
+                url = redirect_target(url, response.headers["location"])
     except requests.RequestException:
         raise Rejected(DOWNLOAD_FAILED) from None
-    return bytes(data)
+    raise Rejected(BAD_REDIRECT)
 
 
 def validate_csv(data: bytes) -> str:
