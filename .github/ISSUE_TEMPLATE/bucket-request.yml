@@ -1,5 +1,5 @@
 name: Bucket request
-description: Sort a Spotlistr playlist into genre buckets and get one CSV per bucket.
+description: Upload a Spotlistr playlist CSV to get a genre dashboard and, after you pick buckets, per-bucket CSVs.
 title: "Bucket request: "
 labels: [bucket-request]
 body:

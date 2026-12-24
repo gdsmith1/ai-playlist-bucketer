@@ -16,15 +16,25 @@ For more detail, clone the repo and read the code, or ask a coding agent about i
 
 1. Go to [Spotlistr](https://www.spotlistr.com/) and log in with your Spotify account.
 2. Choose **Export from Spotify**.
+
+   <img src=".github/images/spotlistr-export-from-spotify.png" alt="The Export from Spotify option on Spotlistr" width="365">
+
 3. Under **Your Spotify Library**, pick your playlist and click **Import Playlist**.
+
+   <img src=".github/images/spotlistr-import-playlist.png" alt="Spotlistr's playlist picker with the Import Playlist button" width="500">
+
 4. Leave the options as they are: Artist(s) Name, Track Name, Album Name, Release Date, Length and ISRC ticked, and Separator set to Comma. The bucketer only reads files with exactly those columns.
 5. Click **Download as .CSV file**.
+
+   <img src=".github/images/spotlistr-options.png" alt="Spotlistr's default export options and the Download as .CSV file button" width="260">
 
 Don't edit the file before using it. A request accepts files up to 5 MB.
 
 ## Request a run on GitHub
 
-Open a [bucket request](../../issues/new/choose) and upload your playlist CSV. The form and the bot's replies on your issue explain each step, including how to pick buckets and how to send your own.
+Open a [new issue](../../issues/new/choose), choose **Bucket request** and upload your playlist CSV. The form and the bot's replies on your issue explain each step, including how to pick buckets and how to send your own.
+
+<img src=".github/images/github-bucket-request.png" alt="The Bucket request template on GitHub's new issue page" width="630">
 
 Everything in a request is public. Your CSV is attached to a public issue, and your dashboards, bucket lists and result CSVs are published on this repo's GitHub Pages site and in public `request/*` branches until about a week after the request closes.
 
@@ -81,16 +91,7 @@ Options you're likely to want:
 
 `uv run python -m bucketer -h` lists the rest.
 
-A bucket file is JSON with one entry per bucket:
-
-```json
-{
-  "post_rock": {"description": "Mostly instrumental, slow-building guitar music, like Mogwai or Explosions in the Sky."},
-  "90s_emo": {"description": "Midwest emo and emo-leaning indie rock from the 1990s, like American Football or Sunny Day Real Estate."}
-}
-```
-
-Every bucket needs a description, since that is what the model reads. A bucket can't be called `other` or share a name with a recommended bucket you also picked. To start from the suggestions, copy `recommended_buckets.json` from a run folder and edit the descriptions; its other fields are ignored.
+A bucket file is JSON with one entry per bucket, shaped like `{"bucket_name": {"description": "..."}}`. Every bucket needs a description, since that is what the model reads. A bucket can't be called `other` or share a name with a recommended bucket you also picked. To start from the suggestions, copy `recommended_buckets.json` from a run folder and edit the descriptions; its other fields are ignored.
 
 Each run writes a folder `runs/<timestamp>/` with:
 
