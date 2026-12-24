@@ -1,5 +1,5 @@
 {const C=D.coverage,pct=n=>Math.round(100*n/Math.max(1,D.songs))+"%",pctA=Math.round(C.threshold*100);
- $("covsub").textContent="An album is in a bucket when at least "+pctA+"% of its tag weight lands there, so buckets overlap: the bucket sizes below add up to "+C.bucket_song_sum+" songs for "+D.songs+" real songs. Every album is counted once in the bar: in no bucket (it would go to other), in one, or in several.";
+ $("covsub").textContent="An album counts toward a bucket when at least "+pctA+"% of its tags (weighted by how often listeners used each one) belong to it. One album can count toward several buckets, so the sizes below add up to "+C.bucket_song_sum+" songs although the playlist has "+D.songs+". The bar counts each album once: in no bucket (these would end up in other), in one, or in several.";
  const parts=[["none","in no bucket",tv("muted")],["one","in one bucket",tv("good")],["several","in several buckets",tv("mid")]];
  $("covstack").replaceChildren(...parts.map(([k,l,c])=>{const d=el("div",{title:l+": "+C[k].albums+" albums, "+C[k].songs+" songs"});d.style.width=(100*C[k].songs/Math.max(1,D.songs))+"%";d.style.background=c;return d}));
  $("covlegend").textContent=parts.map(([k,l])=>l+": "+C[k].albums+" albums, "+C[k].songs+" songs ("+pct(C[k].songs)+")").join("  |  ");

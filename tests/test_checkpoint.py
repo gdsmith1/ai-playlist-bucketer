@@ -76,7 +76,7 @@ class ChooseTest(unittest.TestCase):
                 mock.patch.object(checkpoint, "interactive", return_value=True),
                 mock.patch.object(checkpoint, "ask_checkbox", return_value=answer),
                 mock.patch.object(checkpoint, "ask_text", return_value=""),
-                self.assertRaisesRegex(SystemExit, "Nothing was sent to jev"),
+                self.assertRaisesRegex(SystemExit, "Nothing was sent to the model"),
             ):
                 checkpoint.choose_buckets(self.suggested, None)
 
@@ -216,7 +216,7 @@ class ConfirmSpendTest(unittest.TestCase):
             with (
                 mock.patch.object(checkpoint, "interactive", return_value=True),
                 mock.patch.object(checkpoint, "ask_confirm", return_value=answer),
-                self.assertRaisesRegex(SystemExit, "Nothing was sent to jev"),
+                self.assertRaisesRegex(SystemExit, "Nothing was sent to the model"),
             ):
                 self.run_confirm(["a"])
 
@@ -258,7 +258,7 @@ class CheckCapsTest(unittest.TestCase):
 
     def test_zero_limit_passes_only_a_zero_prediction(self):
         checkpoint.check_caps({**PLAN, "pending": 0}, {"--max-jev-calls": 0}, "-")
-        with self.assertRaisesRegex(SystemExit, "--max-jev-calls: predicted 2 jev call"):
+        with self.assertRaisesRegex(SystemExit, "--max-jev-calls: predicted 2 model call"):
             checkpoint.check_caps(PLAN, {"--max-jev-calls": 0}, "-")
 
 

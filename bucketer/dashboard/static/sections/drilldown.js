@@ -2,13 +2,13 @@ const PAGE=50;
 function pct(x){return Math.round(x*100)+"%"}
 function meter(share,color){const b=el("span",{className:"meter"},el("i"));b.firstChild.style.width=pct(share);if(color)b.firstChild.style.background=color;return b}
 function albumDetail(r){
- const tags=el("div",{className:"dcol"},el("h4",{textContent:"Tags"}),...(r.tags.length?r.tags.map(t=>el("div",{className:"drow"},el("span",{textContent:t.name}),meter(t.weight),el("span",{className:"sub",textContent:pct(t.weight)+" · "+t.source}))):[el("div",{className:"sub",textContent:"no tags"})]));
+ const tags=el("div",{className:"dcol"},el("h4",{textContent:"Tags",title:"How often listeners used each tag, and whether they gave it to this album or to the artist in general"}),...(r.tags.length?r.tags.map(t=>el("div",{className:"drow"},el("span",{textContent:t.name}),meter(t.weight),el("span",{className:"sub",textContent:pct(t.weight)+" · "+t.source}))):[el("div",{className:"sub",textContent:"no tags"})]));
  const fits=Object.entries(r.cluster_fits).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
  const fit=el("div",{className:"dcol"},el("h4",{textContent:"Fit to buckets"}),...(fits.length?fits.map(([k,v])=>el("div",{className:"drow"},el("span",{textContent:k}),meter(v,"var(--blue)"),el("span",{className:"sub",textContent:pct(v)}))):[el("div",{className:"sub",textContent:"fits no bucket"})]));
  const sim=el("div",{className:"dcol"},el("h4",{textContent:"Similar artists"}),(r.similar.length?el("div",{},...lfmArtists(r.similar)):el("div",{className:"sub",textContent:"none on Last.fm"})));
  const cols=[tags,fit,sim];
  if(r.jev){const sc=Object.entries(r.jev.scores).sort((a,b)=>b[1]-a[1]);
-  cols.splice(2,0,el("div",{className:"dcol"},el("h4",{textContent:"jev scores"}),...sc.map(([k,v])=>el("div",{className:"drow"},el("span",{textContent:k}),meter(Math.max(0,Math.min(1,v)),r.jev.matched.includes(k)?"var(--green)":"var(--muted)"),el("span",{className:"sub",textContent:v.toFixed(2)+(r.jev.matched.includes(k)?" · matched":"")})))))}
+  cols.splice(2,0,el("div",{className:"dcol"},el("h4",{textContent:"Model scores",title:"How well the model thinks this album fits each bucket you chose"}),...sc.map(([k,v])=>el("div",{className:"drow"},el("span",{textContent:k}),meter(Math.max(0,Math.min(1,v)),r.jev.matched.includes(k)?"var(--green)":"var(--muted)"),el("span",{className:"sub",textContent:v.toFixed(2)+(r.jev.matched.includes(k)?" · in bucket":"")})))))}
  return el("div",{className:"detailgrid"},...cols)}
 function albumTable(records,host,seed){
  let shown=PAGE;
@@ -34,7 +34,7 @@ function openBucket(seed){
  const list=el("div",{className:"scroll"});albumTable(members,list,seed);
  const d=$("bucketdrill");d.hidden=false;
  d.replaceChildren(el("div",{className:"drillhead"},el("h3",{textContent:seed+": "+members.length+" albums, weakest fit last"}),el("button",{className:"more",textContent:"Close",onclick:()=>{d.hidden=true}})),
-  el("h4",{textContent:"Share of the bucket's tag weight"}),el("div",{className:"dcol"},...bars),list);
+  el("h4",{textContent:"How much each tag contributes to this bucket"}),el("div",{className:"dcol"},...bars),list);
  d.scrollIntoView({block:"nearest"})}
 {const sorted=[...D.album_records].sort((a,b)=>a.artist.localeCompare(b.artist)||a.album.localeCompare(b.album));
  const host=$("allalbums");const redraw=()=>{const q=$("aq").value.toLowerCase();albumTable(sorted.filter(r=>(r.artist+" "+r.album+" "+r.tags.map(t=>t.name).join(" ")).toLowerCase().includes(q)),host)};

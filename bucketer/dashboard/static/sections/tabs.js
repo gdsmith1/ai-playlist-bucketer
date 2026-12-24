@@ -1,5 +1,5 @@
 {const tabs=[...document.querySelectorAll("#tabs [role=tab]")],names=tabs.map(t=>t.dataset.tab);
- if(!D.jev)$("tab-selected").title="Fills in after the jev step";
+ if(!D.jev)$("tab-selected").title="Empty until a model sorts your albums into the buckets you choose";
  function select(name,focus){if(!names.includes(name))name=names[0];
   tabs.forEach(t=>{const on=t.dataset.tab==name;t.setAttribute("aria-selected",on);t.tabIndex=on?0:-1;$("panel-"+t.dataset.tab).hidden=!on;if(on&&focus)t.focus()});
   if(location.hash!="#"+name)history.replaceState(null,"","#"+name)}

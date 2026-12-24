@@ -93,7 +93,7 @@ def outlier_reason(tags: dict[str, float], specific_total: float, fits: list[tup
         return "only umbrella tags"
     touched = sorted((f for f in fits if f[0] > 0), reverse=True)
     if not touched:
-        return "no tag in a suggested bucket"
+        return "no tag in a recommended bucket"
     if len(touched) >= 3:
         return f"tags spread across {len(touched)} buckets"
     return f"best bucket is {touched[0][1]} at {round(touched[0][0] * 100)}%"

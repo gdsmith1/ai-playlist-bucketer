@@ -77,23 +77,25 @@ class RenderSummaryTest(unittest.TestCase):
             render_summary(facts()),
             "## Real run: 3 songs, 2 albums\n"
             "\n"
-            "- Last.fm tags: 2/2 albums (album tags 1, artist tags 2, none 0)\n"
-            "- Last.fm: 4 calls, 10 cache hits, 1 errors\n"
-            "- Took 90 s\n"
-            "- Recommended buckets: 3 (`recommended_buckets.json`)\n"
+            "- Last.fm tags found for 2 of 2 albums (album tags for 1, artist tags for 2, none for 0)\n"
+            "- Last.fm: 4 calls, 10 answered from the cache, 1 failed\n"
+            "- Took 90 seconds\n"
+            "- Recommended buckets: 3 (in `recommended_buckets.json`)\n"
             "- Selected buckets (2): `stoner_rock`, `doom`\n"
             "\n"
             "### Prediction\n"
             "\n"
             "|  | Predicted | Actual |\n"
             "|---|---:|---:|\n"
-            "| jev calls | 2 (0 cached) | 2 |\n"
-            "| jev input tokens |  | 1000 |\n"
-            f"| jev cost | $0.0123 | {spent} |\n"
+            "| Model calls | 2 (0 cached) | 2 |\n"
+            "| Model input tokens |  | 1000 |\n"
+            f"| Model cost | $0.0123 | {spent} |\n"
             "| Last.fm calls | 4 | 4 |\n"
-            "| minutes | 4.2 | 1.5 |\n"
+            "| Minutes | 4.2 | 1.5 |\n"
             "\n"
-            "### Songs per bucket (score at least 0.8; a song can be in several)\n"
+            "### Songs per bucket\n"
+            "\n"
+            "A song is in every bucket its album scored at least 0.8 for, and in `other` if it fits none.\n"
             "\n"
             "- `stoner_rock`: 2\n"
             "- `doom`: 0\n"
@@ -103,15 +105,15 @@ class RenderSummaryTest(unittest.TestCase):
     def test_plan_has_no_actual_column_and_no_buckets_section(self):
         text = render_summary(facts(mode="plan", bucket_songs=None, jev_usage=None))
         self.assertTrue(text.startswith("## Plan: 3 songs, 2 albums\n"))
-        self.assertIn("|  | Predicted |\n|---|---:|\n| jev calls | 2 (0 cached) |\n| jev cost | $0.0123 |\n", text)
+        self.assertIn("|  | Predicted |\n|---|---:|\n| Model calls | 2 (0 cached) |\n| Model cost | $0.0123 |\n", text)
         self.assertNotIn("Actual", text)
         self.assertNotIn("Songs per bucket", text)
 
     def test_plan_before_any_buckets_predicts_lastfm_only(self):
         plan = {**PLAN, "pending": 0, "predicted_cost": 0.0}
         text = render_summary(facts(mode="plan", buckets={}, plan=plan, bucket_songs=None, jev_usage=None))
-        self.assertIn("| Last.fm calls | 4 |\n| minutes | 4.2 |\n", text)
-        self.assertNotIn("jev", text)
+        self.assertIn("| Last.fm calls | 4 |\n| Minutes | 4.2 |\n", text)
+        self.assertNotIn("Model", text)
         self.assertNotIn("Selected buckets", text)
 
     def test_dry_run_without_prediction(self):
@@ -123,23 +125,27 @@ class RenderSummaryTest(unittest.TestCase):
     def test_dry_run_with_lastfm_prediction(self):
         plan = {**PLAN, "pending": 0, "predicted_cost": 0.0}
         text = render_summary(facts(mode="dry run", buckets={}, plan=plan, bucket_songs=None, jev_usage=None))
-        self.assertIn("|  | Predicted | Actual |\n|---|---:|---:|\n| Last.fm calls | 4 | 4 |\n| minutes | 4.2 | 1.5 |\n", text)
+        self.assertIn("|  | Predicted | Actual |\n|---|---:|---:|\n| Last.fm calls | 4 | 4 |\n| Minutes | 4.2 | 1.5 |\n", text)
 
     def test_real_run_without_lastfm_prediction(self):
         text = render_summary(facts(lastfm_predicted=False))
-        self.assertIn("| Last.fm calls | not predicted | 4 |\n| minutes | 4.2 (jev only) | 1.5 |\n", text)
+        self.assertIn("| Last.fm calls | not predicted | 4 |\n| Minutes | 4.2 (model only) | 1.5 |\n", text)
 
     def test_stopped_early(self):
-        text = render_summary(facts(stopped="Not confirmed. Nothing was sent to jev.", bucket_songs=None))
-        self.assertIn("\n**Stopped early:** `Not confirmed. Nothing was sent to jev.`\n", text)
+        text = render_summary(facts(stopped="Not confirmed. Nothing was sent to the model.", bucket_songs=None))
+        self.assertIn("\n**Stopped early:** `Not confirmed. Nothing was sent to the model.`\n", text)
         self.assertNotIn("Songs per bucket", text)
+
+    def test_long_runs_report_minutes(self):
+        self.assertIn("- Took 119 seconds\n", render_summary(facts(elapsed=119)))
+        self.assertIn("- Took 90 minutes\n", render_summary(facts(elapsed=5400)))
 
     def test_stopped_before_anything_is_known(self):
         text = render_summary(RunFacts(mode="dry run", songs=3, albums=2, stopped="Last.fm rejected LASTFM_API_KEY"))
         self.assertEqual(
             text,
             "## Dry run: 3 songs, 2 albums\n\n**Stopped early:** `Last.fm rejected LASTFM_API_KEY`\n\n"
-            "- Last.fm: 0 calls, 0 cache hits, 0 errors\n- Took 0 s\n",
+            "- Last.fm: 0 calls, 0 answered from the cache, 0 failed\n- Took 0 seconds\n",
         )
 
     def test_long_lists_are_cut(self):
@@ -167,7 +173,7 @@ class RenderSummaryTest(unittest.TestCase):
             if table_row:  # tables only hold numbers and fixed labels
                 self.assertEqual((outside, line.count("|")), (line, 4))
         # Each name stays on one line, so nothing can start a heading, list item or table row of its own.
-        headings = ["Real run: 3 songs, 2 albums", "Prediction", "Songs per bucket (score at least 0.8; a song can be in several)"]
+        headings = ["Real run: 3 songs, 2 albums", "Prediction", "Songs per bucket"]
         self.assertEqual([line.lstrip("# ") for line in lines if line.startswith("#")], [*headings, "Albums with no Last.fm tags (7)"])
         self.assertIn("- `line break - # heading - line break - # heading`\n", text)
         self.assertIn("- ``` `Wretch` ``x`` - `Wretch` ``x`` ```\n", text)

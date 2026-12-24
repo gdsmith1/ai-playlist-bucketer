@@ -103,7 +103,7 @@ class DashboardTest(unittest.TestCase):
         fits = lambda *shares: [(s, f"b{i}") for i, s in enumerate(shares)]
         self.assertEqual(outlier_reason({}, 0, fits(0.0)), "untagged")
         self.assertEqual(outlier_reason({"rock": 1.0}, 0, fits(0.0)), "only umbrella tags")
-        self.assertEqual(outlier_reason({"x": 1.0}, 1.0, fits(0.0, 0.0)), "no tag in a suggested bucket")
+        self.assertEqual(outlier_reason({"x": 1.0}, 1.0, fits(0.0, 0.0)), "no tag in a recommended bucket")
         self.assertEqual(outlier_reason({"x": 1.0}, 1.0, fits(0.1, 0.1, 0.05, 0.0)), "tags spread across 3 buckets")
         self.assertEqual(outlier_reason({"x": 1.0}, 1.0, fits(0.05, 0.2)), "best bucket is b1 at 20%")
 

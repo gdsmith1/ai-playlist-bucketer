@@ -148,21 +148,21 @@ def choose_buckets(
         asked = True
         choices = [(f"{key}  ({b['albums']} albums, {b['songs']} songs)  {', '.join(b['tags'])}", key) for key, b in suggested.items()]
         choices.append((SKIP_TITLE, SKIP_VALUE))
-        keys = ask_checkbox("Recommended buckets to score with jev (space to tick, enter to confirm)", choices) if suggested else []
+        keys = ask_checkbox("Recommended buckets to score with the model (space to tick, enter to confirm)", choices) if suggested else []
         if keys is None:
-            raise SystemExit("Cancelled. Nothing was sent to jev.")
+            raise SystemExit("Cancelled. Nothing was sent to the model.")
         if SKIP_VALUE in keys:
             keys = []
     chosen = {key: {"description": suggested[key]["description"], "source": "recommended"} for key in keys}
     if buckets_path is None and asked:
         answer = ask_text(CUSTOM_PROMPT, default="")
         if answer is None:
-            raise SystemExit("Cancelled. Nothing was sent to jev.")
+            raise SystemExit("Cancelled. Nothing was sent to the model.")
         buckets_path = answer.strip() or None
     if buckets_path:
         chosen.update({k: {**b, "source": "custom"} for k, b in load_custom(buckets_path, set(chosen), run_dir).items()})
     if not chosen and not allow_empty:
-        raise SystemExit("No buckets selected. Nothing was sent to jev.")
+        raise SystemExit("No buckets selected. Nothing was sent to the model.")
     return chosen
 
 
@@ -181,7 +181,7 @@ def format_plan(plan: dict) -> str:
 # Spend caps: flag -> (plan key it limits, unit), checked in this order. No flag means no cap.
 CAPS = {
     "--max-lastfm-calls": ("lastfm_calls", "Last.fm call(s)"),
-    "--max-jev-calls": ("pending", "jev call(s)"),
+    "--max-jev-calls": ("pending", "model call(s)"),
     "--max-cost": ("predicted_cost", "USD"),
     "--max-minutes": ("predicted_minutes", "minute(s)"),
 }
@@ -210,6 +210,6 @@ def confirm_spend(plan: dict, pending: list[str], bucket_count: int, yes: bool =
     if yes:
         return
     if not interactive():
-        raise SystemExit("No terminal to confirm in. Pass --yes to proceed with the jev calls above.")
-    if not ask_confirm(f"Send {plan['pending']} call(s) to jev?"):
-        raise SystemExit("Not confirmed. Nothing was sent to jev.")
+        raise SystemExit("No terminal to confirm in. Pass --yes to proceed with the model calls above.")
+    if not ask_confirm(f"Send {plan['pending']} call(s) to the model?"):
+        raise SystemExit("Not confirmed. Nothing was sent to the model.")
