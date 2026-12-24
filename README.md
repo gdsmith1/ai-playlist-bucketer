@@ -2,7 +2,7 @@
 
 Sorts a playlist into genre buckets. You give it a CSV export of your playlist and get back one CSV per bucket, plus a dashboard page that shows how your music groups together.
 
-The easiest way to use it is to [request a run on GitHub](#request-a-run-on-github), which needs only a GitHub account. You can also [run it yourself](#run-it-yourself).
+The easiest way to use it is to [request a run on GitHub](#request-a-run-on-github), which needs only a GitHub account. You can also [run it yourself](#run-it-yourself-locally).
 
 ## How it works
 
@@ -40,7 +40,7 @@ Everything in a request is public. Your CSV is attached to a public issue, and y
 
 The repo owner approves every run by hand, so expect to wait. First the bot posts a link to your dashboard with the recommended buckets. You reply with the buckets you want, and when that run is done it posts the updated dashboard and one CSV per bucket. Requests have size and cost limits, and the bot tells you if yours goes over one.
 
-## Run it yourself
+## Run it yourself locally
 
 You need:
 
