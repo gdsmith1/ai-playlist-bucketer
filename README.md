@@ -12,8 +12,6 @@ The easiest way to use it is to [request a run on GitHub](#request-a-run-on-gith
 2. You pick some of those buckets, write your own, or both. Your own buckets are a name and a description each, and the model often does better with them because you can say exactly what you mean. Names use lowercase letters and digits joined by underscores (`post_rock`). `other` is taken by the albums that fit nowhere (a request renames your `other` to `other_genre`).
 3. A model reads each album's tags and similar artists and scores how well the album fits each bucket you picked. The album goes into every bucket it fits well enough, and albums that fit none go into `other`. All songs on an album end up in the same buckets.
 
-For more detail, clone the repo and read the code, or ask a coding agent about it.
-
 ## Get your playlist CSV
 
 1. Go to [Spotlistr](https://www.spotlistr.com/) and log in with your Spotify account.
@@ -25,12 +23,11 @@ For more detail, clone the repo and read the code, or ask a coding agent about i
 
    <img src=".github/images/spotlistr-import-playlist.png" alt="Spotlistr's playlist picker with the Import Playlist button" width="500">
 
-4. Leave the options as they are: Artist(s) Name, Track Name, Album Name, Release Date, Length and ISRC ticked, and Separator set to Comma. The bucketer only reads files with exactly those columns.
-5. Click **Download as .CSV file**.
+4. Ensure all of these options are selected and click **Download as .CSV file**.
 
    <img src=".github/images/spotlistr-options.png" alt="Spotlistr's default export options and the Download as .CSV file button" width="260">
 
-Don't edit the file before using it. A request accepts files up to 5 MB.
+Don't edit the file before using it. A request accepts files up to 5 MB.  After a full run, you can upload sorted CSV files to have Spotlistr create playlists for you.
 
 ## Request a run on GitHub
 
