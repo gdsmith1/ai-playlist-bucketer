@@ -22,11 +22,14 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
-      - run: .github/tooling/install-poetry.sh
-      - run: poetry sync --no-interaction
-      - run: poetry check --lock
-      - run: poetry run ruff check . --exclude .claude
-      - run: poetry run ruff format --check . --exclude .claude
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.17"
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv lock --check
+      - run: uv run --no-sync ruff check . --exclude .claude
+      - run: uv run --no-sync ruff format --check . --exclude .claude
 
   test:
     # Job names stay "test (oldest)" / "test (newest)" when the Python versions are bumped, because the main ruleset requires them by name.
@@ -47,10 +50,13 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - run: .github/tooling/install-poetry.sh
-      - run: poetry sync --no-interaction
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.17"
+          enable-cache: false
+      - run: uv sync --locked
       # Offline: Last.fm and the jev SDK are mocked, no secrets needed.
-      - run: poetry run python -m unittest discover tests -v
+      - run: uv run --no-sync python -m unittest discover tests -v
 
   audit:
     # Known vulnerabilities (PyPI advisory DB and OSV) in every locked package, dev and release groups included.
@@ -62,9 +68,15 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
-      - run: .github/tooling/install-poetry.sh
-      - run: poetry sync --no-interaction
-      - run: poetry run pip-audit --strict --skip-editable --progress-spinner off
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.17"
+          enable-cache: false
+      - run: uv sync --locked
+      # Audits the lockfile's pinned requirements instead of the environment: a uv venv has no pip.
+      - run: |
+          uv export --locked --no-emit-project --all-groups --format requirements-txt \
+            | uv run --locked --no-sync pip-audit --strict --no-deps --disable-pip --progress-spinner off -r /dev/stdin
 
   commits:
     # Every commit in the PR must be a conventional commit: merge commits land them on main as-is,
@@ -79,9 +91,12 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
-      - run: .github/tooling/install-poetry.sh
-      - run: poetry sync --no-interaction
-      - run: poetry run cz check --rev-range "${BASE_SHA}..${HEAD_SHA}"
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.17"
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv run --no-sync cz check --rev-range "${BASE_SHA}..${HEAD_SHA}"
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}

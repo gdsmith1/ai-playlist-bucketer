@@ -134,9 +134,12 @@ jobs:
           key: lastfm-request-${{ github.event.issue.number }}
 
       - if: steps.source.outputs.accepted == 'true'
-        run: .github/tooling/install-poetry.sh
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.17"
+          enable-cache: false
       - if: steps.source.outputs.accepted == 'true'
-        run: poetry sync --no-interaction --only main
+        run: uv sync --locked --no-default-groups
 
       - name: Parse the Run command
         id: inputs
@@ -146,7 +149,7 @@ jobs:
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/run"
-          poetry run python -m bucketer.ci_inputs run --recommended dry/recommended_buckets.json \
+          uv run --no-sync python -m bucketer.ci_inputs run --recommended dry/recommended_buckets.json \
             --custom "$dir/inputs/custom.json" --message "$dir/message.md"
 
       - name: Plan (no keys, no network)
@@ -163,7 +166,7 @@ jobs:
           token=$(python -c 'import secrets; print(secrets.token_hex(16))')
           echo "::stop-commands::${token}"
           status=0
-          poetry run python -m bucketer "$dir/inputs/playlist.csv" --dry-run "${args[@]}" \
+          uv run --no-sync python -m bucketer "$dir/inputs/playlist.csv" --dry-run "${args[@]}" \
             --run-dir "$dir/plan" --lastfm-cache cache/lastfm.json --jev-cache "$dir/jev/jev_cache.json" || status=$?
           echo "::${token}::"
           exit "$status"
@@ -261,9 +264,12 @@ jobs:
         with:
           python-version: "3.15.3"
       - if: steps.open.outputs.open == 'true'
-        run: .github/tooling/install-poetry.sh
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.17"
+          enable-cache: false
       - if: steps.open.outputs.open == 'true'
-        run: poetry sync --no-interaction --only main
+        run: uv sync --locked --no-default-groups
 
       - if: steps.open.outputs.open == 'true'
         uses: actions/download-artifact@v8.0.2
@@ -292,7 +298,7 @@ jobs:
           token=$(python -c 'import secrets; print(secrets.token_hex(16))')
           echo "::stop-commands::${token}"
           status=0
-          poetry run python -m bucketer "$dir/inputs/playlist.csv" --dry-run "${args[@]}" \
+          uv run --no-sync python -m bucketer "$dir/inputs/playlist.csv" --dry-run "${args[@]}" \
             --run-dir "$dir/preflight" --lastfm-cache cache/lastfm.json --jev-cache "$dir/jev/jev_cache.json" || status=$?
           echo "::${token}::"
           [ "$status" = 0 ] || exit "$status"
@@ -312,7 +318,7 @@ jobs:
           token=$(python -c 'import secrets; print(secrets.token_hex(16))')
           echo "::stop-commands::${token}"
           status=0
-          poetry run python -m bucketer "$dir/inputs/playlist.csv" "${args[@]}" --yes \
+          uv run --no-sync python -m bucketer "$dir/inputs/playlist.csv" "${args[@]}" --yes \
             --run-dir out --lastfm-cache cache/lastfm.json --jev-cache "$dir/jev/jev_cache.json" \
             --max-lastfm-calls 0 --max-jev-calls "$PENDING" --max-cost "$MAX_COST" --max-minutes 240 || status=$?
           echo "::${token}::"

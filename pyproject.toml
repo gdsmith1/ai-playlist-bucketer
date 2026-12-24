@@ -12,12 +12,10 @@ dependencies = [
     "questionary==2.1.1",
 ]
 
-[tool.poetry]
-package-mode = false
-
-[build-system]
-requires = ["poetry-core==2.5.0"]
-build-backend = "poetry.core.masonry.api"
+[tool.uv]
+# An application, not a package: `uv sync` installs only the dependencies.
+package = false
+required-version = ">=0.13.17"
 
 [tool.ruff]
 line-length = 140
