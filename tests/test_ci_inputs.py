@@ -104,7 +104,7 @@ class FindUploadTest(unittest.TestCase):
     def test_non_attachment_and_other_hosts(self):
         for url in [
             "https://github.com/user-attachments/assets/24680135/playlist.csv",
-            "https://github.com/gdsmith1/jev-playlist-bucketer/raw/main/playlist.csv",
+            "https://github.com/gdsmith1/ai-playlist-bucketer/raw/main/playlist.csv",
             "https://github.com.evil.example/user-attachments/files/1/playlist.csv",
             "https://evil.example/user-attachments/files/1/playlist.csv",
             "http://github.com/user-attachments/files/1/playlist.csv",

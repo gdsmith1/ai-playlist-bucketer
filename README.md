@@ -1,6 +1,8 @@
-# jev-playlist-bucketer
+# ai-playlist-bucketer
 
 Sorts a playlist into genre buckets. You give it a CSV export of your playlist and get back one CSV per bucket, plus a dashboard page that shows how your music groups together.
+
+> **Powered by** [jev](https://docs.typesafe.ai/) for scoring albums against your buckets, [Spotlistr](https://www.spotlistr.com/) for exporting your playlist from Spotify, and [Last.fm](https://www.last.fm/) for genre tags and similar artists.
 
 The easiest way to use it is to [request a run on GitHub](#request-a-run-on-github), which needs only a GitHub account. You can also [run it yourself](#run-it-yourself-locally).
 
@@ -52,8 +54,8 @@ You need:
 Clone only the `main` branch, since the repo also holds public `request/*` branches with other people's results:
 
 ```
-git clone --single-branch --branch main https://github.com/gdsmith1/jev-playlist-bucketer.git
-cd jev-playlist-bucketer
+git clone --single-branch --branch main https://github.com/gdsmith1/ai-playlist-bucketer.git
+cd ai-playlist-bucketer
 uv sync
 ```
 

@@ -12,9 +12,9 @@ Run everything from the repo root: caches and `runs/` are written to the working
 
 ## Outside the repo
 - **Rulesets** (repo settings): `main: pull requests` (PR, 1 approval, no force-push or deletion; bypass: admins, Dependabot on its own PRs) and `main: required checks` (`lint`, `test (oldest)`, `test (newest)`, `commits`, `audit`, `actions-lock`, `conventional-title`; bypass: admins). Required checks match job names, so renaming a job means updating the ruleset. `branches: admin only` blocks creating, updating and deleting every branch except `request/**` and `dependabot/**/*` (bypass: admins), so the workflow token can only write `request/*` branches and only admins push feature branches. Patterns use fnmatch with `FNM_PATHNAME`: `**` alone matches one segment (`request/a/b` is blocked), hence `dependabot/**/*`. Tags aren't covered, because `release.yml` pushes `v*` tags with the workflow token.
-- **Actions settings**: `sha_pinning_required` is on (`gh api repos/gdsmith1/jev-playlist-bucketer/actions/permissions`) and the "Require lockfile" policy is active (`gh api repos/gdsmith1/jev-playlist-bucketer/actions/policies`, rule `require_lockfile`), which blocks any workflow not onboarded in `actions.lock`. Keep both on.
+- **Actions settings**: `sha_pinning_required` is on (`gh api repos/gdsmith1/ai-playlist-bucketer/actions/permissions`) and the "Require lockfile" policy is active (`gh api repos/gdsmith1/ai-playlist-bucketer/actions/policies`, rule `require_lockfile`), which blocks any workflow not onboarded in `actions.lock`. Keep both on.
 - **Environments**: `lastfm` holds `LASTFM_API_KEY`, `jev` holds only `TYPESAFE_API_KEY` (the real run's lookups are all cached). Both need the owner's approval.
-- **Pages**: the site's source is GitHub Actions (`deploy-pages.yml`), serving each live `request/*` branch at `https://gdsmith1.github.io/jev-playlist-bucketer/<branch>/`.
+- **Pages**: the site's source is GitHub Actions (`deploy-pages.yml`), serving each live `request/*` branch at `https://gdsmith1.github.io/ai-playlist-bucketer/<branch>/`.
 - **Last.fm** read methods return error 33 since 2026-12-01 unless the key's owner has Last.fm Pro.
 - **Scheduled workflows** in a public repo are disabled after 60 days without repository activity (Dependabot's weekly PRs should prevent it). Re-enable with `gh workflow enable ttl.yml`.
 - **uv** is pinned in every `astral-sh/setup-uv` step's `version:` plus the `required-version` floor in `pyproject.toml`. Dependabot doesn't see these, so bump them by hand, all together.
@@ -53,7 +53,7 @@ uv run cz check --rev-range origin/main..HEAD
 - `other` is reserved for albums that fit no bucket and is never sent to the model.
 - Last.fm is throttled to the terms' limit (about 2 requests/s); don't parallelize calls.
 - Recommended buckets come from tag co-occurrence because Last.fm's `tag.getSimilar` returns nothing in practice.
-- **Say "the model", never jev, in anything a user reads**: the README, `-h`, the dashboard's visible text, the issue form, bot comments, `summary.md` and CLI exit messages (they can reach `summary.md`). Identifiers, data keys, file names and flags like `--max-jev-calls` keep `jev`.
+- **Say "the model", never jev, in anything a user reads**: the README, `-h`, the dashboard's visible text, the issue form, bot comments, `summary.md` and CLI exit messages (they can reach `summary.md`). Identifiers, data keys, file names and flags like `--max-jev-calls` keep `jev`. One exception, at the owner's request: the README's "Powered by" credit line names jev (and Spotlistr and Last.fm) with links. Keep it.
 - Request instructions live in the issue form and the bot comments, not the README, whose request section stays an overview without commands, limits or expiry details.
 - The dashboard is desktop-only: don't design, test or fix narrow layouts.
 - Tests are offline; add them alongside new behavior.
