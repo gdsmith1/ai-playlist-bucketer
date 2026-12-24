@@ -1,5 +1,6 @@
 import contextlib
 import hashlib
+import importlib
 import io
 import json
 import os
@@ -631,6 +632,25 @@ class CapsTest(unittest.TestCase):
             self.assertEqual(err.exception.code, 2)
         self.assertEqual(cli.parse_args(["p.csv", "--max-cost", "0.25"]).max_cost, 0.25)
         self.assertIsNone(cli.parse_args(["p.csv"]).max_lastfm_calls)
+
+
+class HelpTest(unittest.TestCase):
+    def test_help_lists_settings_that_exist(self):
+        """Every constant the -h epilog names exists in its file, so the list can't go stale silently."""
+        text = cli.build_parser().format_help()
+        for names, path, _ in cli.SETTINGS:
+            module = importlib.import_module(path.removesuffix(".py").replace("/", "."))
+            for name in names:
+                with self.subTest(name=name, path=path):
+                    self.assertTrue(hasattr(module, name))
+                    self.assertIn(name, text)
+
+    def test_help_shows_defaults_and_keys(self):
+        with mock.patch.dict(os.environ, {"COLUMNS": "80"}):
+            text = cli.build_parser().format_help()
+        for expected in ("(default: 0.8)", "(default: 7)", "(default: lastfm_cache.json)", "LASTFM_API_KEY", "TYPESAFE_API_KEY"):
+            self.assertIn(expected, text)
+        self.assertLessEqual(max(map(len, text.splitlines())), 80)
 
 
 class DemoRunDirTest(unittest.TestCase):

@@ -148,7 +148,7 @@ def choose_buckets(
         asked = True
         choices = [(f"{key}  ({b['albums']} albums, {b['songs']} songs)  {', '.join(b['tags'])}", key) for key, b in suggested.items()]
         choices.append((SKIP_TITLE, SKIP_VALUE))
-        keys = ask_checkbox("Recommended buckets to score with jev (space to tick, enter to confirm)", choices) if suggested else []
+        keys = ask_checkbox("Recommended buckets to score with the model (space to tick, enter to confirm)", choices) if suggested else []
         if keys is None:
             raise SystemExit("Cancelled. Nothing was sent to the model.")
         if SKIP_VALUE in keys:
@@ -211,5 +211,5 @@ def confirm_spend(plan: dict, pending: list[str], bucket_count: int, yes: bool =
         return
     if not interactive():
         raise SystemExit("No terminal to confirm in. Pass --yes to proceed with the model calls above.")
-    if not ask_confirm(f"Send {plan['pending']} call(s) to jev?"):
+    if not ask_confirm(f"Send {plan['pending']} call(s) to the model?"):
         raise SystemExit("Not confirmed. Nothing was sent to the model.")

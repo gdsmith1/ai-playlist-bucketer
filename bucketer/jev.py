@@ -95,7 +95,7 @@ class JevClient:
         if self._client is None:
             api_key = os.environ.get("TYPESAFE_API_KEY")
             if not api_key:
-                raise SystemExit("TYPESAFE_API_KEY is not set (needed to score with jev; not needed with --dry-run)")
+                raise SystemExit("TYPESAFE_API_KEY is not set (needed to score with the model; not needed with --dry-run)")
             self._client = TypeSafeClient(api_key=api_key, model=JEV_MODEL, retry=RETRY)
         return self._client
 

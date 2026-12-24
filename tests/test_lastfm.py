@@ -293,7 +293,7 @@ class ThrottleTest(unittest.TestCase):
         now[0] += 5
         throttle.wait()  # already past the interval
         self.assertEqual(sleeps, [lastfm.LASTFM_MIN_INTERVAL / 2])
-        self.assertEqual(lastfm.LASTFM_MIN_INTERVAL, 0.5)
+        self.assertGreaterEqual(lastfm.LASTFM_MIN_INTERVAL, 0.5)  # Last.fm terms: about 2 requests/s at most
 
 
 class GetJsonTest(Base):

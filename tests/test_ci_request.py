@@ -129,6 +129,11 @@ class LiveDashboardsTest(unittest.TestCase):
 
 
 class CommentTest(unittest.TestCase):
+    def test_run_instructions_state_the_cli_threshold(self):
+        from bucketer.cli import build_parser
+
+        self.assertIn(f"({build_parser().get_default('threshold')})", ci_request.RUN_COMMANDS)
+
     def test_fence_outlasts_backticks_inside(self):
         self.assertEqual(fenced('{"a": 1}', "json"), '```json\n{"a": 1}\n```')
         block = fenced('{"d": "`````x"}', "json")
