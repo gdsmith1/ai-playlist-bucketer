@@ -85,9 +85,7 @@ Every run folder (`runs/<timestamp>/`, or `--run-dir`) also gets `summary.md`, a
 - Every artist and album name on the dashboard links to its Last.fm catalogue page, as the Last.fm API terms require.
 - Last.fm responses are cached in `lastfm_cache.json` (`--lastfm-cache`; ~2 req/s); `jev` scores in `jev_cache.json` (`--jev-cache`), each entry with the input tokens its call used, keyed by the exact state text plus a fingerprint of the bucket questions (keys, descriptions, `not_for`, levels), so editing a bucket re-scores instead of reusing stale scores (old entries stay in the file). Entries from before fingerprints existed are adopted automatically when their bucket keys match the current ones. Delete a file, or use the matching `--refresh-*` flag, to force a refresh.
 
-## Requesting a run (coming soon)
-
-> **Partly live.** Opening a request runs the check and, once the owner approves, the dry run (steps 1 to 3). Run commands (step 4) aren't answered yet; that workflow is still being built.
+## Requesting a run
 
 You can have your playlist bucketed without cloning the repo or holding API keys, by opening a request on GitHub. **Everything is public:** the CSV you upload is attached to a public issue, and your dashboards, bucket files and result CSVs are published on this repo's GitHub Pages site and in public `request/*` branches until about a week after the request closes.
 
@@ -113,7 +111,8 @@ You can have your playlist bucketed without cloning the repo or holding API keys
 - A dry run is refused over 8,000 Last.fm calls or 4 hours.
 - A real run is refused over $1.00 of predicted `jev` cost or 4 hours, and can't spend more than the plan the owner approved.
 - At most 3 real runs per requester across their open requests (listed users, such as the owner, are exempt).
-- At most 10 dashboards live at once; new requests are refused until one expires.
+- At most 10 dashboards live at once; new requests and runs are refused until one expires.
+- Real runs never call Last.fm: they reuse the dry run's data (kept 7 days without use) and the playlist (kept 30 days), after which you need a new request.
 
 **Expiry.** A request with no activity for 7 days is closed (runs still waiting for approval are cancelled). About 7 days after a request closes, its branches and dashboards are deleted.
 
