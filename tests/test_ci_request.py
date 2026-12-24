@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from bucketer import ci_request, ci_ttl
+from bucketer import ci_inputs, ci_request, ci_ttl
 from bucketer.ci_request import (
     EXPIRED_AFTER,
     MAX_COST,
@@ -106,12 +106,12 @@ class DecideTest(unittest.TestCase):
     def test_refuses_over_the_duration_cap(self):
         accepted, message = decide(plan(minutes=MAX_MINUTES + 0.5), 0)
         self.assertFalse(accepted)
-        self.assertIn("over the limit of 240 minutes", message)
+        self.assertIn("the limit is 240 minutes", message)
 
     def test_refuses_when_the_dashboards_are_full(self):
         accepted, message = decide(plan(), MAX_DASHBOARDS)
         self.assertFalse(accepted)
-        self.assertIn("10 dashboards are already online", message)
+        self.assertIn("already 10 dashboards online", message)
 
 
 class LiveDashboardsTest(unittest.TestCase):
@@ -142,6 +142,19 @@ class CommentTest(unittest.TestCase):
         self.assertIn(f"```json\n{recommended}\n```", comment)
         self.assertIn("`/run recommended a,b`", comment)
         self.assertTrue(comment.endswith("## Dry run: 3 songs, 2 albums\n"))
+
+    def test_requester_text_names_the_model_and_needs_no_readme(self):
+        # Requesters see these strings in bot comments; they call jev "the model" and must make sense on their own.
+        texts = [
+            value for module in (ci_request, ci_inputs) for name, value in vars(module).items() if name.isupper() and isinstance(value, str)
+        ]
+        texts += [text for kind in ci_request.OUTCOMES.values() for text in kind.values()] + list(ci_request.STOPPED.values())
+        for text in texts:
+            with self.subTest(text=text[:40]):
+                self.assertNotIn("jev", text)
+                self.assertNotIn("README", text)
+        self.assertIn(f"${MAX_COST:.2f}", ci_request.RUN_COMMANDS)
+        self.assertIn(f"{MAX_MINUTES // 60} hours", ci_request.RUN_COMMANDS)
 
     def test_site_url_without_trailing_slash(self):
         comment = render_comment(3, SITE.rstrip("/"), "{}", "")
@@ -287,15 +300,15 @@ class RunLimitsTest(unittest.TestCase):
     def test_refuses_before_the_dry_run_is_published(self):
         accepted, message, _ = decide_limits(refs("4", "12-run1"), {12}, 12, "open")
         self.assertFalse(accepted)
-        self.assertIn("no finished dry run yet", message)
-        self.assertIn("Post a new `/run` comment", message)
+        self.assertIn("dry run for this request isn't finished yet", message)
+        self.assertIn("post a new `/run` comment", message)
 
     def test_counts_real_runs_across_the_requesters_open_requests(self):
         branches = refs("12", "12-run1", "7", "7-run1", "7-run2", "9-run1", "9-run2", "5-run1")
         # 7 is another open request by the same requester; 9 is someone else's; 5 is closed, so neither counts.
         accepted, message, _ = decide_limits(branches, {12, 7}, 12, "open")
         self.assertFalse(accepted)
-        self.assertIn(f"already have 3 real runs across your open requests, the most allowed at once ({MAX_REAL_RUNS})", message)
+        self.assertIn(f"already have 3 runs across your open requests, and the limit is {MAX_REAL_RUNS}", message)
         self.assertEqual(decide_limits(branches, {12}, 12, "open"), (True, "", 2))
 
     def test_this_requests_runs_count_even_if_the_list_misses_it(self):
@@ -309,7 +322,7 @@ class RunLimitsTest(unittest.TestCase):
         full = refs("12", "12-run1", "12-run2", "12-run3", *[f"{n}" for n in range(20, 26)])
         accepted, message, _ = decide_limits(full, {12}, 12, "open", bypass=True)
         self.assertFalse(accepted)
-        self.assertIn("10 dashboards are already online", message)
+        self.assertIn("already 10 dashboards online", message)
         self.assertFalse(decide_limits(refs("12"), {12}, 12, "closed", bypass=True)[0])
         self.assertFalse(decide_limits(refs("12", "12-run999"), {12}, 12, "open", bypass=True)[0])
 
@@ -318,7 +331,7 @@ class RunLimitsTest(unittest.TestCase):
         self.assertEqual(len(branches), MAX_DASHBOARDS)
         accepted, message, _ = decide_limits(branches, {12}, 12, "open")
         self.assertFalse(accepted)
-        self.assertIn("10 dashboards are already online", message)
+        self.assertIn("already 10 dashboards online", message)
         self.assertTrue(decide_limits(branches[:-1], {12}, 12, "open")[0])
 
     def test_requester_issues(self):
@@ -383,7 +396,7 @@ class RunPlanTest(unittest.TestCase):
     def test_accepts_and_says_it_waits(self):
         accepted, message = decide_plan(plan(calls=0, pending=2, cost=0.0012, minutes=0.03), 2, self.SUMMARY)
         self.assertTrue(accepted)
-        self.assertIn("Run 2 of this request needs about 2 jev calls for 2 albums, predicted to cost $0.0012", message)
+        self.assertIn("Run 2 needs about 2 model calls for 2 albums. It should cost about $0.0012", message)
         self.assertIn("less than a minute", message)
         self.assertIn("waiting for the owner's approval", message)
         self.assertTrue(message.endswith(self.SUMMARY))
@@ -392,17 +405,17 @@ class RunPlanTest(unittest.TestCase):
         self.assertTrue(decide_plan(plan(calls=0, cost=MAX_COST, minutes=MAX_MINUTES), 1, "")[0])
         accepted, message = decide_plan(plan(calls=0, cost=1.234), 1, "")
         self.assertFalse(accepted)
-        self.assertIn("cost about $1.23 in jev calls, over the limit of $1.00 per run", message)
+        self.assertIn("cost about $1.23, and the limit is $1.00 per run", message)
 
     def test_refuses_over_the_duration_cap(self):
         accepted, message = decide_plan(plan(calls=0, minutes=MAX_MINUTES + 1), 1, "")
         self.assertFalse(accepted)
-        self.assertIn("over the limit of 240 minutes", message)
+        self.assertIn("the limit is 240 minutes", message)
 
     def test_refuses_any_lastfm_call(self):
         accepted, message = decide_plan(plan(calls=1), 1, "")
         self.assertFalse(accepted)
-        self.assertIn("Last.fm data is no longer cached", message)
+        self.assertIn("Last.fm data has expired", message)
         self.assertIn("open a new request", message)
 
     def test_usd(self):
@@ -508,7 +521,7 @@ class OutcomeTest(unittest.TestCase):
         self.assertIn("expired", render_outcome("run", "expired", url))
         for kind in ("dry-run", "run"):
             self.assertIn(f"details: {url}\n", render_outcome(kind, "failed", url))
-        self.assertIn("nothing was sent to jev", render_outcome("run", "declined", url))
+        self.assertIn("nothing was sent to the model", render_outcome("run", "declined", url))
         for bad in (RUNS_URL, RUNS_URL + "1/attempts/2", "http://github.com/a/b/actions/runs/1", url + ")"):
             with self.subTest(bad=bad), self.assertRaises(SystemExit):
                 render_outcome("dry-run", "failed", bad)
@@ -550,7 +563,7 @@ class RunCommandTest(unittest.TestCase):
         rows = [{"number": 12, "author": 501, "pull_request": False}]
         branches = refs("12", "12-run1", "12-run2", "12-run3")
         self.assertEqual(self.limits(branches, rows, bypass="77 # other\n"), {"accepted": "false"})
-        self.assertIn("already have 3 real runs", self.message.read_text())
+        self.assertIn("already have 3 runs", self.message.read_text())
         self.output.unlink()
         self.assertEqual(self.limits(branches, rows, bypass="# list\n501 # requester\n"), {"accepted": "true", "run-index": "4"})
         with self.assertRaises(ValueError):
@@ -614,7 +627,7 @@ class RunCommandTest(unittest.TestCase):
         self.assertIn("/request/7-run1/mine.csv", out.read_text())
         for reason in ("lastfm", "plan"):
             ci_request.main(["stopped-comment", "--reason", reason, "--output", str(out)])
-            self.assertIn("stopped before sending anything to jev", out.read_text())
+            self.assertIn("stopped before anything was sent to the model", out.read_text())
 
     def test_outcome_writes_a_comment_only_when_there_is_one(self):
         (self.path / "approvals.jsonl").write_text(json.dumps(review("rejected", "jev")) + "\n")

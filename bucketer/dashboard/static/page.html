@@ -12,26 +12,26 @@ html:not([data-theme="aero"]) [data-theme-only="aero"],html:not([data-theme="mon
 <button type="button" class="themebtn" id="themebtn" data-themes="/*THEMES*/[]"></button>
 <div id="scenery" data-theme-only="aero"><!--SCENE:sky--><!--SCENE:hero--><!--SCENE:water--><!--SCENE:animals--><!--SCENE:bubbles--><!--SCENE:v3--></div>
 <main>
-<h1>Genre Dashboard</h1><div class="sub">Built from Last.fm tags; the recommendations involve no jev. Click any tag for its Last.fm description (when it has one).</div>
+<h1>Genre Dashboard</h1><div class="sub">Your albums, grouped by the tags Last.fm listeners gave them. Choose some of these buckets or write your own, and a model sorts every album into them; the Selected buckets tab shows the result. Click any tag for its Last.fm description.</div>
 <div class="stats" id="stats"></div>
 <nav class="dock" aria-label="Taskbar"><button type="button" id="homebtn" class="startorb" data-theme-only="aero" aria-label="Home: first tab"></button><div role="tablist" aria-label="Dashboard sections" class="tabs" id="tabs">
 <button role="tab" type="button" id="tab-recommended" aria-controls="panel-recommended" data-tab="recommended">Recommended buckets</button>
 <button role="tab" type="button" id="tab-selected" aria-controls="panel-selected" data-tab="selected">Selected buckets</button>
 <button role="tab" type="button" id="tab-playlist" aria-controls="panel-playlist" data-tab="playlist">Full playlist</button></div></nav>
 <section role="tabpanel" id="panel-recommended" aria-labelledby="tab-recommended" tabindex="0">
-<h2>Suggested buckets</h2><div class="sub">Tags that tend to appear on the same albums, biggest first. A starting point, not a final answer.<span data-theme-only="aero"> Each card's orb colour is the bucket's colour in the charts below.</span></div><div class="cards" id="clusters"></div>
+<h2>Recommended buckets</h2><div class="sub">Each bucket is a group of tags that often appear on the same albums, largest first. Pick the ones you want the model to use, or write your own.<span data-theme-only="aero"> Each card's orb colour is the bucket's colour in the charts below.</span></div><div class="cards" id="clusters"></div>
 <h2>Bucket sizes and coverage</h2><div class="sub" id="covsub"></div><div class="stack" id="covstack"></div><div class="legend" id="covlegend"></div><div id="covbars"></div>
-<label class="sub"><input type="checkbox" id="bord"> show borderline albums only (top two fits within 10 points)</label><div class="scroll" id="bordwrap"><table><tbody id="bordbody"></tbody></table></div>
+<label class="sub"><input type="checkbox" id="bord"> show albums that fit two buckets almost equally (within 10 points)</label><div class="scroll" id="bordwrap"><table><tbody id="bordbody"></tbody></table></div>
 <div class="drill" id="bucketdrill" hidden></div>
-<h2>Top tags</h2><div id="tags"></div>
-<h2>Tag overlap</h2><div class="sub">Share of albums two tags have in common (Jaccard, shown as a percentage in each cell; brighter = more overlap, on the fixed scale below). Umbrella tags are left out.</div>
+<h2>Top tags</h2><div class="sub">Songs per tag. Umbrella tags are broad labels like rock or indie: they are dimmed here and never become buckets.</div><div id="tags"></div>
+<h2>Tag overlap</h2><div class="sub">How often two tags label the same albums: of the albums with either tag, the percentage that have both. Brighter cells mean more overlap, and tags that overlap a lot usually end up in the same bucket. Umbrella tags are left out.</div>
 <div class="scroll" style="padding:8px"><table class="hm" id="heat"></table></div><div class="legend" id="heatlegend"></div>
 <h2>Outliers</h2><div class="sub" id="outsub"></div>
 <input id="q" placeholder="filter artist, album or tag" aria-label="filter outliers">
 <div class="scroll"><table><thead><tr id="oh"></tr></thead><tbody id="ob"></tbody></table></div>
 <button class="more sun" id="zerotoggle" aria-expanded="false"></button>
 <div class="scroll" id="zerobox" hidden><table><tbody id="oz"></tbody></table></div>
-<h2>All albums</h2><div class="sub">Every album in the run. Click a row (or press Enter) for its tags, fit to each bucket and similar artists.</div>
+<h2>All albums</h2><div class="sub">Every album in the playlist. Click a row for its tags, how well it fits each bucket, and similar artists.</div>
 <input id="aq" placeholder="search artist, album or tag" aria-label="search all albums"><div class="scroll" id="allalbums"></div>
 <div id="detail"></div>
 </section>

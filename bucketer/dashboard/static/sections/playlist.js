@@ -3,7 +3,7 @@
  const topScore=s=>{const r=recs[s.g];return J?Math.max(...Object.values(r.jev.scores),0):(r.best_cluster?r.cluster_fits[r.best_cluster]:0)};
  const tagLine=r=>r.tags.slice(0,3).map(t=>t.name).join(", ");
  const names=J?J.buckets.map(b=>b.key):D.clusters.map(c=>c.seed);
- host.append(el("h2",{textContent:"Full playlist"}),el("div",{className:"sub",textContent:(perAlbum?"One row per album ("+rows.length+"). ":rows.length+" songs, one row each. ")+(J?"Buckets are the ones the song's album reached; the score is its album's best jev score.":"No jev yet: the bucket is the song's best-fitting recommended bucket and the score is that fit.")+" Click a row (or press Enter) for the album's tags, fits and scores."}));
+ host.append(el("h2",{textContent:"Full playlist"}),el("div",{className:"sub",textContent:(perAlbum?"One row per album ("+rows.length+"). ":rows.length+" songs, one row each. ")+(J?"Each song shows the buckets the model put its album in, and the album's highest score.":"The model hasn't sorted these yet, so each song shows the recommended bucket its album fits best, and how well it fits.")+" Click a row for the album's details."}));
  const q=el("input",{placeholder:"search title, artist, album or tag","aria-label":"search the playlist"});
  const f=el("select",{"aria-label":"filter by bucket"},el("option",{value:"",textContent:"all songs"}),...names.map(n=>el("option",{value:n,textContent:n})),el("option",{value:NONE,textContent:NONE}),el("option",{value:UNTAGGED,textContent:UNTAGGED}));
  const so=el("select",{"aria-label":"sort"},...[["playlist","playlist order"],["title","title"],["artist","artist"],["album","album"],["score","score, high first"]].map(([v,t])=>el("option",{value:v,textContent:t})));

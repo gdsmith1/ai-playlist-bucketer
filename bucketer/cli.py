@@ -255,7 +255,7 @@ def run(args, run_dir, lastfm, header, lines, groups, limits, predicted_lastfm, 
         pending = pending_texts(texts, jev.is_cached)
         # The whole run's prediction, as plan mode makes it: the Last.fm calls predicted above (0 without a Last.fm cap) plus jev.
         plan = facts.plan = predict_plan(len(texts), pending, buckets, lastfm_calls=predicted_lastfm)
-        check_caps(plan, limits, "Nothing was sent to jev.")
+        check_caps(plan, limits, "Nothing was sent to the model.")
         confirm_spend(plan, pending, len(buckets), args.yes)
 
     # Pass 2: score with jev.

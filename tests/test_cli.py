@@ -209,9 +209,9 @@ class EndToEndTest(unittest.TestCase):
     def test_real_run_summary_has_songs_per_bucket_and_jev_usage(self):
         _, run_dir = self.run_main(scores={"kyuss|wretch": {"stoner_rock": 2}, "sleep|dopesmoker": {"stoner_rock": 0}})
         summary = read_summary(run_dir)
-        self.assertTrue(summary.startswith("## Real run: 3 songs, 2 albums\n\n- Last.fm tags: 2/2 albums"))
+        self.assertTrue(summary.startswith("## Real run: 3 songs, 2 albums\n\n- Last.fm tags found for 2 of 2 albums"))
         self.assertIn("- Selected buckets (1): `stoner_rock`\n", summary)
-        self.assertIn("| jev calls | 2 (0 cached) | 2 |\n| jev input tokens |  | 200 |\n", summary)
+        self.assertIn("| Model calls | 2 (0 cached) | 2 |\n| Model input tokens |  | 200 |\n", summary)
         self.assertIn("| Last.fm calls | not predicted | 0 |\n", summary)  # no Last.fm cap, so no Last.fm prediction
         self.assertIn("- `stoner_rock`: 2\n- `other`: 1\n", summary)
         self.assertNotIn("Stopped early", summary)
@@ -222,7 +222,7 @@ class EndToEndTest(unittest.TestCase):
 
         _, run_dir = self.run_main("--dry-run", "--no-dashboard", select=None, fetch=fetch)
         summary = read_summary(run_dir)
-        self.assertTrue(summary.startswith("## Dry run: 3 songs, 2 albums\n\n- Last.fm tags: 1/2 albums"))
+        self.assertTrue(summary.startswith("## Dry run: 3 songs, 2 albums\n\n- Last.fm tags found for 1 of 2 albums"))
         self.assertIn("### Albums with no Last.fm tags (1)\n\n- `Sleep - Dopesmoker`\n", summary)
         self.assertNotIn("Prediction", summary)
         self.assertNotIn("Selected buckets", summary)
@@ -235,8 +235,8 @@ class EndToEndTest(unittest.TestCase):
         ):
             self.run_main(yes=False)
         summary = read_summary(os.path.join("runs", os.listdir("runs")[0]))
-        self.assertIn("\n**Stopped early:** `Not confirmed. Nothing was sent to jev.`\n", summary)
-        self.assertIn("| jev calls | 2 (0 cached) | 0 |\n", summary)
+        self.assertIn("\n**Stopped early:** `Not confirmed. Nothing was sent to the model.`\n", summary)
+        self.assertIn("| Model calls | 2 (0 cached) | 0 |\n", summary)
         self.assertNotIn("Songs per bucket", summary)
 
     def test_error_during_scoring_still_writes_summary_and_is_raised(self):
@@ -244,7 +244,7 @@ class EndToEndTest(unittest.TestCase):
             self.run_main("--run-dir", "out", scores={"kyuss|wretch": {"stoner_rock": 2}})  # no score for Sleep
         summary = read_summary("out")
         self.assertIn("**Stopped early:** `Unexpected error (KeyError).`", summary)
-        self.assertIn("| jev calls | 2 (0 cached) | 2 |\n", summary)
+        self.assertIn("| Model calls | 2 (0 cached) | 2 |\n", summary)
 
 
 def read_summary(run_dir):
@@ -335,7 +335,7 @@ class PlanModeTest(unittest.TestCase):
         self.plan("--select", "all")
         summary = read_summary("out")
         self.assertTrue(summary.startswith("## Plan: 3 songs, 2 albums\n"))
-        self.assertIn("|  | Predicted |\n|---|---:|\n| jev calls | 2 (0 cached) |\n", summary)
+        self.assertIn("|  | Predicted |\n|---|---:|\n| Model calls | 2 (0 cached) |\n", summary)
         self.assertIn("| Last.fm calls | 0 |\n", summary)
         self.assertNotIn("Actual", summary)
 
@@ -567,7 +567,7 @@ class CapsTest(unittest.TestCase):
         for flag, key in (("--max-jev-calls", "pending"), ("--max-cost", "predicted_cost"), ("--max-minutes", "predicted_minutes")):
             with self.subTest(flag=flag), mock.patch("bucketer.checkpoint.ask_confirm") as ask:
                 limit = plan[key] - 1 if flag == "--max-jev-calls" else plan[key] / 2
-                with self.assertRaisesRegex(SystemExit, rf"^{flag}: predicted {plan[key]} .*Nothing was sent to jev\.$"):
+                with self.assertRaisesRegex(SystemExit, rf"^{flag}: predicted {plan[key]} .*Nothing was sent to the model\.$"):
                     self.real_run(flag, repr(limit), run_dir=f"out{flag}")
                 ask.assert_not_called()
         jev.TypeSafeClient.assert_not_called()
@@ -580,9 +580,9 @@ class CapsTest(unittest.TestCase):
             self.real_run("--max-jev-calls", "1", "--max-lastfm-calls", "0")
         summary = read_summary("out")
         self.assertIn(
-            "**Stopped early:** `--max-jev-calls: predicted 2 jev call(s), over the limit of 1. Nothing was sent to jev.`", summary
+            "**Stopped early:** `--max-jev-calls: predicted 2 model call(s), over the limit of 1. Nothing was sent to the model.`", summary
         )
-        self.assertIn(f"| jev calls | {plan['pending']} (0 cached) | 0 |\n| jev input tokens |  | 0 |\n", summary)
+        self.assertIn(f"| Model calls | {plan['pending']} (0 cached) | 0 |\n| Model input tokens |  | 0 |\n", summary)
         self.assertIn("| Last.fm calls | 0 | 0 |\n", summary)  # a Last.fm cap makes the run predict Last.fm too
         with self.assertRaises(SystemExit):
             self.main("--dry-run", "--select", "all", "--max-cost", "0", run_dir="plan-over")
@@ -596,12 +596,12 @@ class CapsTest(unittest.TestCase):
         self.assertIn(
             "**Stopped early:** `Last.fm rejected LASTFM_API_KEY (error 33, Last.fm Pro required): Pro Required Run stopped;", summary
         )
-        self.assertIn("- Last.fm: 1 calls, 0 cache hits, 0 errors\n", summary)
+        self.assertIn("- Last.fm: 1 calls, 0 answered from the cache, 0 failed\n", summary)
         self.assertNotIn("Last.fm tags", summary)
 
     def test_real_run_with_max_jev_calls_zero_exits_before_any_jev_request(self):
         self.write_lastfm(LASTFM_CACHE)
-        with self.assertRaisesRegex(SystemExit, r"--max-jev-calls: predicted 2 jev call\(s\), over the limit of 0\."):
+        with self.assertRaisesRegex(SystemExit, r"--max-jev-calls: predicted 2 model call\(s\), over the limit of 0\."):
             self.real_run("--max-jev-calls", "0")
         jev.TypeSafeClient.assert_not_called()
 
@@ -610,7 +610,7 @@ class CapsTest(unittest.TestCase):
         del cache["album"]["sleep|dopesmoker"]["cover"]  # one cover lookup: 1 Last.fm call
         self.write_lastfm(cache)
         jev_only = estimates.predict_minutes(jev_calls=2)
-        with self.assertRaisesRegex(SystemExit, "--max-minutes: predicted .*Nothing was sent to jev"):
+        with self.assertRaisesRegex(SystemExit, "--max-minutes: predicted .*Nothing was sent to the model"):
             self.real_run("--max-minutes", repr(jev_only))
         self.assertTrue(self.http.called)  # the Last.fm part was within the cap
         self.sdk.system_one.assert_not_called()

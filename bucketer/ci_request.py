@@ -92,70 +92,69 @@ SUMMARY_PATH = "summary.md"
 PLAN_PATH = "plan.json"
 MAX_COMMENT = 65000  # GitHub refuses comments over 65,536 characters
 
-AGAIN = "Please open a new request"
+SHORTER = "Please open a new request with a shorter playlist."
 TOO_MANY_CALLS = (
-    "This playlist would need about {calls:,} Last.fm calls, over the limit of {limit:,} per request, so this request "
-    f"has been closed. {AGAIN} with a shorter playlist."
+    "This playlist would need about {calls:,} Last.fm calls, and the limit is {limit:,} per request, so this request "
+    f"has been closed. {SHORTER}"
 )
 TOO_LONG = (
-    "A dry run of this playlist would take about {minutes:.0f} minutes, over the limit of {limit} minutes, so this "
-    f"request has been closed. {AGAIN} with a shorter playlist."
+    "The dry run of this playlist would take about {minutes:.0f} minutes, and the limit is {limit} minutes, so this "
+    f"request has been closed. {SHORTER}"
 )
 TOO_MANY_DASHBOARDS = (
-    "{limit} dashboards are already online, the most there can be at once, so this request has been closed. "
-    f"{AGAIN} in a few days, once older ones have expired."
+    "There are already {limit} dashboards online, the most the site holds at once, so this request has been closed. "
+    "Please open a new request in a few days, once some older ones have been deleted."
 )
 WAITING = (
-    "The playlist passed the check: {albums:,} albums. The dry run needs about {calls:,} Last.fm calls and should take "
-    "{duration}.\n\n"
-    "It's now **waiting for the owner's approval**. When it's done you'll get another comment here with a link to your "
-    "genre dashboard and the recommended buckets."
+    "Your playlist passed the check: {albums:,} albums, which need about {calls:,} Last.fm calls. The dry run should "
+    "take {duration}.\n\n"
+    "It's now waiting for the owner's approval. When it's done, you'll get another comment here with a link to your "
+    "dashboard and the recommended buckets."
 )
 
-RETRY = "Post a new `/run` comment to try again (editing this one does nothing)."
-REQUEST_CLOSED = "This request is closed, so it can't run any more. Please open a new request."
+RETRY = "To try again, post a new `/run` comment. Editing this one does nothing."
+REQUEST_CLOSED = "This request is closed, so it can't start new runs. Please open a new request."
 NO_DRY_RUN = (
-    "This request has no finished dry run yet, so there are no recommended buckets to choose from. Wait for the comment "
-    f"with your dashboard link. {RETRY}"
+    "The dry run for this request isn't finished yet, so there are no recommended buckets to pick from. Wait for the "
+    "comment with your dashboard link, then post a new `/run` comment."
 )
 TOO_MANY_RUNS = (
-    "You already have {runs} real runs across your open requests, the most allowed at once ({limit}). Close a request "
-    f"you're done with (its dashboards stay online for about a week). {RETRY}"
+    "You already have {runs} runs across your open requests, and the limit is {limit}. Close a request you're done with "
+    f"to free up its runs (its dashboards stay online for about a week after that). {RETRY}"
 )
 TOO_MANY_RUN_DASHBOARDS = (
-    "{limit} dashboards are already online, the most there can be at once, so this run couldn't be published. "
-    f"Try again in a few days, once older ones have expired. {RETRY}"
+    "There are already {limit} dashboards online, the most the site holds at once, so this run can't be published. "
+    "In a few days, once some older ones have been deleted, post a new `/run` comment to try again."
 )
 PLAYLIST_EXPIRED = (
-    "The playlist kept from this request's dry run has expired (it's kept for 30 days), so it can't be scored any more. "
-    "Please open a new request with the same playlist."
+    "The copy of your playlist kept from the dry run has expired (it's kept for 30 days), so it can't be used for a "
+    "run any more. Please open a new request with the same playlist."
 )
 LASTFM_GONE = (
-    "This request's Last.fm data is no longer cached (it's kept for 7 days without use) or is incomplete, and real runs "
-    "don't call Last.fm. Please open a new request with the same playlist for a fresh dry run."
+    "This request's Last.fm data has expired (it's kept for 7 days after it was last used) or is incomplete, and runs "
+    "can't fetch it again. Please open a new request with the same playlist to get a fresh dry run."
 )
 TOO_EXPENSIVE = (
-    "This run would cost about {cost} in jev calls, over the limit of {limit} per run. Choose fewer buckets or shorter "
-    f"descriptions. {RETRY}"
+    f"This run would cost about {{cost}}, and the limit is {{limit}} per run. Pick fewer buckets or write shorter descriptions. {RETRY}"
 )
 TOO_LONG_RUN = (
-    "This run would take about {minutes:.0f} minutes, over the limit of {limit} minutes; that depends on the number of "
-    "albums, not the buckets. Please open a new request with a shorter playlist."
+    "This run would take about {minutes:.0f} minutes, and the limit is {limit} minutes. The time depends on how many "
+    "albums the playlist has, not on the buckets, so please open a new request with a shorter playlist."
 )
 WAITING_RUN = (
-    "The Run command passed the check. Run {index} of this request needs about {pending:,} jev calls for {albums:,} "
-    "albums, predicted to cost {cost} and take {duration}.\n\n"
-    "It's now **waiting for the owner's approval**. When it's done you'll get another comment here with a link to the "
-    "dashboard (with the Selected buckets tab) and one CSV per bucket."
+    "Run {index} needs about {pending:,} model calls for {albums:,} albums. It should cost about {cost} and take "
+    "{duration}.\n\n"
+    "It's now waiting for the owner's approval. When it's done, you'll get another comment here with a link to the "
+    "dashboard and one CSV per bucket."
 )
 STOPPED = {
     "lastfm": (
-        "The run was approved but stopped before sending anything to jev: this request's Last.fm data is no longer cached "
-        "(it's kept for 7 days without use). Please open a new request with the same playlist."
+        "The run was approved, but it stopped before anything was sent to the model: this request's Last.fm data has "
+        "expired (it's kept for 7 days after it was last used). Please open a new request with the same playlist."
     ),
     "plan": (
-        "The run was approved but stopped before sending anything to jev: it would now need more jev calls, cost or time "
-        f"than the plan the owner approved. {RETRY}"
+        "The run was approved, but it stopped before anything was sent to the model: it would now need more model "
+        f"calls, money or time than the plan the owner approved. {RETRY}"
     ),
 }
 
@@ -168,49 +167,66 @@ EXPIRED_AFTER = APPROVAL_WAIT - timedelta(days=1)
 RUN_PAGE = re.compile(r"https://[A-Za-z0-9.-]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/actions/runs/[1-9][0-9]{0,19}")
 OUTCOMES = {
     "dry-run": {
-        "declined": (
-            "The owner declined this dry run, so nothing was run and there's no dashboard. You can open a new request if "
-            "you'd like to try again."
-        ),
+        "declined": "The owner declined this dry run, so there's no dashboard. You can open a new request to try again.",
         "expired": (
-            "This dry run waited 30 days without the owner's approval, so the approval expired and nothing was run. You "
-            "can open a new request if you'd like to try again."
+            "The owner didn't approve this dry run within 30 days, so it expired and nothing was run. You can open a new "
+            "request to try again."
         ),
         "failed": (
             "The dry run failed, so there's no dashboard yet. See the run for details: {url}\n\n"
-            "The owner may re-run it; if that works you'll get the usual comment here. Otherwise, please open a new request."
+            "The owner may re-run it, and if that works you'll get the usual comment here. If not, please open a new request."
         ),
     },
     "run": {
-        "declined": f"The owner declined this run, so nothing was sent to jev. {RETRY}",
+        "declined": f"The owner declined this run, so nothing was sent to the model. {RETRY}",
         "expired": (
-            "This run waited 30 days without the owner's approval, so the approval expired and nothing was sent to jev. "
-            "The playlist kept from the dry run has expired too, so please open a new request to run again."
+            "The owner didn't approve this run within 30 days, so it expired and nothing was sent to the model. The copy "
+            "of your playlist from the dry run has expired too, so please open a new request to run again."
         ),
         "failed": (
             "This run failed, so nothing was published. See the run for details: {url}\n\n"
-            f"The owner may re-run it; if that works you'll get the usual comment here. {RETRY}"
+            f"The owner may re-run it, and if that works you'll get the usual comment here. {RETRY}"
         ),
     },
 }
 BUCKET_CSV = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*\.csv")  # <bucket key>.csv, as pipeline.write_buckets names them
 RUN_ID = re.compile(r"[1-9][0-9]{0,19}")
 
+# The first line of a Run command; ci_inputs uses the same list in its rejection messages.
+COMMAND_LINES = """- `/run recommended` uses every recommended bucket.
+- `/run recommended a,b` uses only the recommended buckets you name, separated by commas.
+- `/run` on its own uses only your custom buckets."""
 # GitHub renders a newline inside a comment paragraph as a line break, so each paragraph is one line (continued with a trailing backslash).
-RUN_COMMANDS = """### Next: choose buckets with a Run command
+RUN_COMMANDS = f"""### Pick your buckets
 
-Reply with one of these as a new comment (the `/run` line first):
+Reply with a new comment that starts with one of these lines:
 
-| Comment | Buckets scored |
-|---|---|
-| `/run recommended` | every recommended bucket |
-| `/run recommended a,b` | the listed recommended buckets (comma-separated names from above) |
-| `/run` plus custom buckets | your own buckets |
-| `/run recommended a,b` plus custom buckets | both |
+{COMMAND_LINES}
 
-Custom buckets are one attached `.json` file or one ```` ```json ```` block shaped like `{"bucket_name": {"description": "..."}}`. \
-Options such as the threshold can't be set. Each Run command is planned and then waits for the owner's approval; \
-see the README section "Requesting a run" for the limits."""
+To write custom buckets, put them under the `/run` line as one ```` ```json ```` block, or attach one `.json` file \
+instead. For example:
+
+````
+/run
+```json
+{{
+  "desert_rock": {{"description": "Heavy, fuzzy rock from the California desert scene."}},
+  "dream_pop": {{"description": "Hazy, reverb-heavy pop with soft vocals."}}
+}}
+```
+````
+
+The model reads each description to decide which albums fit, so describe the genre or sound in a sentence. \
+Names can only use lowercase letters and digits, with single underscores between words, and can't be the same as a \
+recommended bucket you picked. Songs that fit no bucket go into `other`, so a custom bucket named `other` is renamed \
+`other_genre`.
+
+Leave anything else out of the comment, or it gets rejected. You can't change any settings, such as the score an \
+album needs to get into a bucket (0.8). Only your comments and the owner's count, and editing a comment does nothing.
+
+The bot replies with the predicted cost and time, and the run starts once the owner approves it. A run can cost at most \
+${MAX_COST:.2f} and take at most {MAX_MINUTES // 60} hours, and you can have up \
+to {MAX_REAL_RUNS} runs across your open requests."""
 
 
 def write_output(name: str, value: str) -> None:
@@ -257,11 +273,11 @@ def dashboard_url(site_url: str, issue: int) -> str:
 def render_comment(issue: int, site_url: str, recommended: str, summary: str) -> str:
     """The comment after a published dry run. `recommended` is the raw recommended_buckets.json text, `summary` summary.md."""
     url = dashboard_url(site_url, issue)
-    head = f"The dry run is done. Your genre dashboard: {url}\n\n### Recommended buckets\n\n"
+    head = f"The dry run is done, and your dashboard is ready: {url}\n\n### Recommended buckets\n\nBased on your albums' Last.fm tags:\n\n"
     tail = f"\n\n{RUN_COMMANDS}\n\n{summary.rstrip()}\n"
     block = fenced(recommended, "json")
     if len(head) + len(block) + len(tail) > MAX_COMMENT:
-        block = f"Too many to list here: see {url.removesuffix('dashboard.html')}{RECOMMENDED_PATH}"
+        block = f"There are too many to list here. They're all in {url.removesuffix('dashboard.html')}{RECOMMENDED_PATH}"
     return head + block + tail
 
 
@@ -378,16 +394,19 @@ def render_run_comment(issue: int, index: int, site_url: str, files: list[str], 
     """The comment after a published real run. `files` are the run folder's file names; only bucket CSVs are linked."""
     csvs = sorted(name for name in files if BUCKET_CSV.fullmatch(name))
     head = (
-        f"Run {index} is done. Your dashboard, with the **Selected buckets** tab: {run_url(site_url, issue, index, 'dashboard.html')}"
-        "\n\n### Bucket CSVs\n\n"
+        f"Run {index} is done. The Selected buckets tab of this dashboard shows how your songs were sorted: "
+        f"{run_url(site_url, issue, index, 'dashboard.html')}\n\n### Bucket CSVs\n\n"
     )
     links = "\n".join(f"- [{name}]({run_url(site_url, issue, index, name)})" for name in csvs) or "No bucket has any songs."
     tail = (
-        f"\n\nPost another `/run` comment to try other buckets (at most {MAX_REAL_RUNS} real runs across your open "
-        f"requests).\n\n{summary.rstrip()}\n"
+        "\n\nA song can be in more than one bucket, and songs that fit none are in `other`. To try other buckets, post "
+        f"another `/run` comment. You can have up to {MAX_REAL_RUNS} runs across your open requests.\n\n{summary.rstrip()}\n"
     )
     if len(head) + len(links) + len(tail) > MAX_COMMENT:
-        links = "Too many to list here: the dashboard's Selected buckets tab names them; each is `<bucket>.csv` next to it."
+        links = (
+            "There are too many to list here. The Selected buckets tab on the dashboard names them, and each one is at "
+            "`<bucket>.csv` next to the dashboard."
+        )
     return head + links + tail
 
 

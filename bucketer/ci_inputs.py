@@ -46,7 +46,7 @@ from urllib.parse import urljoin, urlsplit
 import requests
 
 from .checkpoint import bucket_key, load_custom, parse_select
-from .ci_request import write_output
+from .ci_request import COMMAND_LINES, RETRY, write_output
 from .jev import FALLBACK_BUCKET
 from .pipeline import SPOTLISTR_COLUMNS, PlaylistError, split_lines
 
@@ -54,7 +54,6 @@ BODY_ENV = "ISSUE_BODY"
 COMMENT_ENV = "COMMENT_BODY"
 # The issue form's upload field label (.github/ISSUE_TEMPLATE/bucket-request.yml); the body shows it as "### Playlist CSV".
 UPLOAD_LABEL = "Playlist CSV"
-ATTACHMENT_PREFIX = "https://github.com/user-attachments/files/"
 # github.com/user-attachments/files/<numeric id>/<file name>; anything else (query, fragment, extra path) is refused.
 ATTACHMENT_URL = re.compile(r"https://github\.com/user-attachments/files/\d+/[^/?#\s\\]+")
 MAX_BYTES = 5 * 1024 * 1024
@@ -67,24 +66,22 @@ CHUNK = 64 * 1024
 HEADING = re.compile(r"###\s+(.*?)\s*")
 LINK = re.compile(r"\[[^\]\n]*\]\(([^)\s]*)\)")
 
-AGAIN = "Please open a new request: editing this one doesn't start a new check."
-MISSING_UPLOAD = f"No playlist CSV is attached under **{UPLOAD_LABEL}**. {AGAIN}"
-MULTIPLE_UPLOADS = f"More than one file is attached under **{UPLOAD_LABEL}**; attach exactly one Spotlistr CSV. {AGAIN}"
-WRONG_HOST = (
-    f"The playlist must be a file uploaded to the issue form (a `{ATTACHMENT_PREFIX}` link); other links aren't downloaded. {AGAIN}"
-)
-TOO_BIG = f"The playlist CSV is larger than {MAX_BYTES // (1024 * 1024)} MB. {AGAIN}"
-DOWNLOAD_FAILED = "The playlist CSV couldn't be downloaded from GitHub. The owner can re-run the check."
+AGAIN = "This request is now closed. To try again, open a new one."
+MISSING_UPLOAD = f'There\'s no CSV attached under "{UPLOAD_LABEL}". {AGAIN}'
+MULTIPLE_UPLOADS = f'More than one file is attached under "{UPLOAD_LABEL}". Attach just one Spotlistr CSV. {AGAIN}'
+WRONG_HOST = f"The playlist has to be uploaded as a file in the form. Links to files elsewhere aren't downloaded. {AGAIN}"
+TOO_BIG = f"The CSV is larger than {MAX_BYTES // (1024 * 1024)} MB. {AGAIN}"
+DOWNLOAD_FAILED = f"The CSV couldn't be downloaded from GitHub. {AGAIN}"
 BAD_REDIRECT = (
-    "GitHub redirected the playlist CSV download too often or away from its file host, so it wasn't downloaded. "
-    "The owner has to look into it."
+    "The CSV couldn't be downloaded because GitHub sent the download somewhere unexpected. The owner will need to look "
+    "into it, and this request is now closed."
 )
-NOT_UTF8 = f"The playlist CSV isn't UTF-8 text. {AGAIN}"
+NOT_UTF8 = f"The CSV isn't UTF-8 text. {AGAIN}"
 WRONG_HEADER = (
-    f"The playlist CSV doesn't start with the Spotlistr header `{','.join(SPOTLISTR_COLUMNS)}`. "
-    f"Upload the file exported from https://www.spotlistr.com/ unchanged. {AGAIN}"
+    f"The CSV doesn't start with Spotlistr's header row `{','.join(SPOTLISTR_COLUMNS)}`. Export it again from "
+    f"[Spotlistr](https://www.spotlistr.com/) with the default options and upload the file unchanged. {AGAIN}"
 )
-NO_ROWS = f"The playlist CSV has the header but no songs. {AGAIN}"
+NO_ROWS = f"The CSV has a header row but no songs. {AGAIN}"
 
 # Run command comments.
 COMMAND = re.compile(r"/run(?:\s+recommended(?:\s+(.*))?)?")
@@ -94,37 +91,37 @@ FENCE_OPEN = re.compile(r"```\s*(\S*)")  # only ```json or a bare ``` fence hold
 FENCE_CLOSE = "```"
 CUSTOM_EXAMPLE = '`{"bucket_name": {"description": "..."}}`'
 
-RETRY = "Post a new `/run` comment to try again (editing this one does nothing)."
 SYNTAX = (
-    "Use `/run recommended` (every recommended bucket), `/run recommended a,b` (some of them, comma-separated names "
-    "from the dashboard) or `/run` with custom buckets as one attached `.json` file or one ```json block; "
-    "`/run recommended a,b` can be combined with custom buckets."
+    f"A `/run` comment starts with one of these lines:\n\n{COMMAND_LINES}\n\n"
+    f"Custom buckets go under it as one ```` ```json ```` block or one attached `.json` file, shaped like {CUSTOM_EXAMPLE}."
 )
-NOT_A_COMMAND = f"The comment doesn't start with a `/run` line. {SYNTAX} {RETRY}"
-BAD_COMMAND = f"The `/run` line isn't one of the accepted forms. {SYNTAX} {RETRY}"
-FLAG_TEXT = f"Options such as `--threshold` can't be set from a comment; only buckets can be chosen. {SYNTAX} {RETRY}"
+NOT_A_COMMAND = f"This comment doesn't start with a `/run` line. {SYNTAX}\n\n{RETRY}"
+BAD_COMMAND = f"The `/run` line isn't in one of the accepted forms. {SYNTAX}\n\n{RETRY}"
+FLAG_TEXT = f"Settings such as `--threshold` can't be set from a comment. You can only pick buckets. {SYNTAX}\n\n{RETRY}"
 EXTRA_TEXT = (
-    "The comment has text besides the `/run` line and the custom buckets (an attachment link alone on its line, "
-    f"or one ```json block). Remove it. {RETRY}"
+    "The comment has text besides the `/run` line and your custom buckets. Leave only the `/run` line and one "
+    f"```` ```json ```` block or one attached `.json` file (its link alone on a line). {RETRY}"
 )
-UNKNOWN_BUCKET = "A name after `recommended` isn't one of this request's recommended buckets ({names}). " + RETRY
-NO_BUCKETS = f"Nothing to score: no recommended bucket was chosen and there are no custom buckets. {SYNTAX} {RETRY}"
-MULTIPLE_CUSTOM = f"Attach one custom bucket `.json` file or paste one ```json block, not more. {RETRY}"
+UNKNOWN_BUCKET = "A name after `recommended` isn't one of this request's recommended buckets, which are: {names}. " + RETRY
+NO_BUCKETS = f"There's nothing to sort into: no recommended bucket was picked and there are no custom buckets. {SYNTAX}\n\n{RETRY}"
+MULTIPLE_CUSTOM = f"Put all your custom buckets in one ```` ```json ```` block or one attached `.json` file, not several. {RETRY}"
 CUSTOM_WRONG_HOST = (
-    f"Custom buckets must be a file attached to the comment (a `{ATTACHMENT_PREFIX}` link); other links aren't downloaded. {RETRY}"
+    "Custom buckets have to be a ```` ```json ```` block or a file attached to the comment. Links to files elsewhere "
+    f"aren't downloaded. {RETRY}"
 )
-NOT_JSON_FILE = f"The attached custom bucket file must be a `.json` file. {RETRY}"
-CUSTOM_TOO_BIG = f"The custom bucket file is larger than {MAX_BYTES // (1024 * 1024)} MB. {RETRY}"
-CUSTOM_DOWNLOAD_FAILED = "The custom bucket file couldn't be downloaded from GitHub. The owner can re-run the check."
+NOT_JSON_FILE = f"The attached bucket file has to be a `.json` file. {RETRY}"
+CUSTOM_TOO_BIG = f"The bucket file is larger than {MAX_BYTES // (1024 * 1024)} MB. {RETRY}"
+CUSTOM_DOWNLOAD_FAILED = f"The bucket file couldn't be downloaded from GitHub. {RETRY}"
 CUSTOM_BAD_REDIRECT = (
-    "GitHub redirected the custom bucket file download too often or away from its file host, so it wasn't downloaded. "
-    "The owner has to look into it."
+    "The bucket file couldn't be downloaded because GitHub sent the download somewhere unexpected. The owner will need to look into it."
 )
-MALFORMED_JSON = f"The custom buckets aren't a valid JSON object like {CUSTOM_EXAMPLE}. {RETRY}"
-BAD_NAME = "Custom bucket names may only use lowercase letters and digits joined by single underscores, like `post_rock`. " + RETRY
+MALFORMED_JSON = f"Your custom buckets aren't valid JSON shaped like {CUSTOM_EXAMPLE}. {RETRY}"
+BAD_NAME = (
+    "Custom bucket names can only use lowercase letters and digits, with single underscores between words, like `post_rock`. " + RETRY
+)
 INVALID_CUSTOM = (
-    'Every custom bucket needs a non-empty `"description"`, and a custom bucket can\'t reuse the name of a recommended '
-    f"bucket you selected. {RETRY}"
+    "Every custom bucket needs a `\"description\"` that isn't empty, and it can't have the same name as a recommended "
+    f"bucket you picked. {RETRY}"
 )
 CUSTOM_DOWNLOAD_ERRORS = {
     TOO_BIG: CUSTOM_TOO_BIG,

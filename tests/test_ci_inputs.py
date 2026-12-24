@@ -8,23 +8,22 @@ import requests
 from requests.models import REDIRECT_STATI
 from requests.structures import CaseInsensitiveDict
 
-from bucketer import ci_inputs
+from bucketer import ci_inputs, ci_request
 from bucketer.ci_inputs import Rejected, download, find_upload, validate_csv
 
 # Issue-form bodies as GitHub renders them: "### <label>", a blank line, then the value; an upload is a Markdown link,
 # an empty field is "_No response_" and a ticked checkbox "- [x] <label>". REAL_BODY is a real request's body exactly as
-# `gh api repos/<owner>/<repo>/issues/<n> --jq .body` returns it (LF line ends, no trailing newline); `body` rebuilds it.
+# `gh api repos/<owner>/<repo>/issues/<n> --jq .body` returns it (LF line ends, no trailing newline), with the consent
+# line updated to the current form's text; `body` rebuilds it.
 URL = "https://github.com/user-attachments/files/24680135/playlist.csv"
 REAL_URL = "https://github.com/user-attachments/files/36785761/blend-playlist.csv"
 REAL_BODY = (
     "### Playlist CSV\n\n"
     "[blend-playlist.csv](https://github.com/user-attachments/files/36785761/blend-playlist.csv)\n\n"
     "### Consent\n\n"
-    "- [x] Your playlist, dashboards and results are public on GitHub Pages until about a week after this request closes."
+    "- [x] I understand that my playlist, dashboards and results will be public."
 )
-CONSENT = (
-    "### Consent\n\n- [x] Your playlist, dashboards and results are public on GitHub Pages until about a week after this request closes."
-)
+CONSENT = "### Consent\n\n- [x] I understand that my playlist, dashboards and results will be public."
 
 
 def body(upload: str) -> str:
@@ -340,6 +339,12 @@ class RunMainTest(unittest.TestCase):
         self.session.get.assert_not_called()
         self.accepted("/run\n```\n" + json.dumps(CUSTOM) + "\n```", "", {"desert": {"description": "Heavy, fuzzy desert rock."}})
         self.accepted(f"/run\r\n{FENCED}".replace("\n", "\r\n"), "", {"desert": {"description": "Heavy, fuzzy desert rock."}})
+
+    def test_the_example_in_the_dry_run_comment_is_accepted(self):
+        example = ci_request.RUN_COMMANDS.split("\n````\n")[1]  # the comment inside the four-backtick block
+        custom = json.loads(example.split("```json\n")[1].removesuffix("\n```"))
+        self.accepted(example, "", custom)
+        self.accepted(example.replace("/run", "/run recommended shoegaze", 1), "shoegaze", custom)
 
     def test_custom_only_attachment(self):
         self.accepted(f"/run\n\n{ATTACHED}\n", "", {"desert": {"description": "Heavy, fuzzy desert rock."}})

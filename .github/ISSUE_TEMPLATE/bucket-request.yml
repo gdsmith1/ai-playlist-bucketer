@@ -1,21 +1,26 @@
 name: Bucket request
-description: Upload a Spotlistr playlist CSV to get a genre dashboard and, after you pick buckets, per-bucket CSVs.
+description: Sort a Spotlistr playlist into genre buckets and get one CSV per bucket.
 title: "Bucket request: "
 labels: [bucket-request]
 body:
   - type: markdown
     attributes:
       value: |
-        Export your playlist from [Spotlistr](https://www.spotlistr.com/) and upload the CSV unchanged (UTF-8, at most 5 MB).
-        The owner approves every run. After the dry run you get a dashboard link and can reply with a `/run` command;
-        see the README section "Requesting a run" for the commands, limits and how long results stay online.
-        Editing this issue later doesn't start a new check: to use a different playlist, open a new request.
+        Export your playlist from [Spotlistr](https://www.spotlistr.com/) with the default options (the check accepts only those columns, separated by commas) and upload the CSV without editing it (5 MB at most). After you submit:
+
+        1. The bot checks the file and comments here. Once the owner approves, it looks up your albums on Last.fm and posts a link to a dashboard that groups them into recommended buckets.
+        2. You reply with a `/run` comment to pick some of those buckets, write your own, or both. The comment with the dashboard link shows how.
+        3. Once the owner approves that run too, a model sorts your songs into the buckets and the bot posts one CSV per bucket.
+
+        Everything here is public. Your CSV stays attached to this issue, and your dashboards and results stay online until about a week after the request closes. A request with no activity for 7 days is closed.
+
+        Editing this issue later does nothing. To use a different playlist, open a new request.
   # The label must stay exactly "Playlist CSV": bucketer/ci_inputs.py (UPLOAD_LABEL) finds the upload under that heading.
   - type: upload
     id: playlist
     attributes:
       label: Playlist CSV
-      description: The CSV exported from Spotlistr, one file.
+      description: One CSV file, exported from Spotlistr.
     validations:
       required: true
       accept: ".csv"
@@ -24,5 +29,5 @@ body:
     attributes:
       label: Consent
       options:
-        - label: Your playlist, dashboards and results are public on GitHub Pages until about a week after this request closes.
+        - label: I understand that my playlist, dashboards and results will be public.
           required: true

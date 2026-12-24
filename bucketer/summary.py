@@ -65,6 +65,10 @@ def cost(usd: float) -> str:
     return f"${usd:.4f}"
 
 
+def elapsed(seconds: float) -> str:
+    return f"{seconds:.0f} seconds" if seconds < 120 else f"{seconds / 60:.0f} minutes"
+
+
 def table(header: list[str], rows: list[list[str]]) -> list[str]:
     """A markdown table with the first column left-aligned and the rest right-aligned. Numbers and fixed labels only."""
     lines = ["| " + " | ".join(header) + " |", "|---" + "|---:" * (len(header) - 1) + "|"]
@@ -72,20 +76,20 @@ def table(header: list[str], rows: list[list[str]]) -> list[str]:
 
 
 def prediction_rows(facts: RunFacts) -> list[list[str]]:
-    """Predicted (and, unless plan mode, actual) jev calls, tokens and cost, Last.fm calls and minutes."""
+    """Predicted (and, unless plan mode, actual) model (jev) calls, tokens and cost, Last.fm calls and minutes."""
     plan, actual = facts.plan, facts.mode != "plan"
     usage = facts.jev_usage or {"call_count": 0, "input_tokens": 0}
     rows = []
     if facts.buckets:
-        rows.append(["jev calls", f"{plan['pending']} ({plan['cached']} cached)"] + ([str(usage["call_count"])] if actual else []))
+        rows.append(["Model calls", f"{plan['pending']} ({plan['cached']} cached)"] + ([str(usage["call_count"])] if actual else []))
         if actual:
-            rows.append(["jev input tokens", "", str(usage["input_tokens"])])
+            rows.append(["Model input tokens", "", str(usage["input_tokens"])])
         spent = jev_cost(usage["input_tokens"])
-        rows.append(["jev cost", cost(plan["predicted_cost"])] + ([cost(spent)] if actual else []))
+        rows.append(["Model cost", cost(plan["predicted_cost"])] + ([cost(spent)] if actual else []))
     predicted_calls = str(plan["lastfm_calls"]) if facts.lastfm_predicted else "not predicted"
     rows.append(["Last.fm calls", predicted_calls] + ([str(facts.lastfm_stats.get("calls", 0))] if actual else []))
-    minutes = f"{plan['predicted_minutes']:.1f}" + ("" if facts.lastfm_predicted else " (jev only)")
-    rows.append(["minutes", minutes] + ([f"{facts.elapsed / 60:.1f}"] if actual else []))
+    minutes = f"{plan['predicted_minutes']:.1f}" + ("" if facts.lastfm_predicted else " (model only)")
+    rows.append(["Minutes", minutes] + ([f"{facts.elapsed / 60:.1f}"] if actual else []))
     return rows
 
 
@@ -97,13 +101,14 @@ def render_summary(facts: RunFacts) -> str:
     if facts.coverage:
         c = facts.coverage
         lines.append(
-            f"- Last.fm tags: {c['any']}/{c['albums']} albums (album tags {c['album']}, artist tags {c['artist']}, none {c['none']})"
+            f"- Last.fm tags found for {c['any']} of {c['albums']} albums (album tags for {c['album']}, artist tags for "
+            f"{c['artist']}, none for {c['none']})"
         )
     s = facts.lastfm_stats
-    lines.append(f"- Last.fm: {s.get('calls', 0)} calls, {s.get('cache_hits', 0)} cache hits, {s.get('errors', 0)} errors")
-    lines.append(f"- Took {facts.elapsed:.0f} s")
+    lines.append(f"- Last.fm: {s.get('calls', 0)} calls, {s.get('cache_hits', 0)} answered from the cache, {s.get('errors', 0)} failed")
+    lines.append(f"- Took {elapsed(facts.elapsed)}")
     if facts.recommended is not None:
-        lines.append(f"- Recommended buckets: {facts.recommended} (`recommended_buckets.json`)")
+        lines.append(f"- Recommended buckets: {facts.recommended} (in `recommended_buckets.json`)")
     if facts.buckets:
         lines.append(f"- Selected buckets ({len(facts.buckets)}): {listed(list(facts.buckets))}")
 
@@ -112,8 +117,12 @@ def render_summary(facts: RunFacts) -> str:
         lines += ["", "### Prediction", "", *table(header, prediction_rows(facts))]
 
     if facts.bucket_songs is not None:
-        threshold = "" if facts.threshold is None else f" (score at least {facts.threshold:g}; a song can be in several)"
-        lines += ["", f"### Songs per bucket{threshold}", ""]
+        lines += ["", "### Songs per bucket", ""]
+        if facts.threshold is not None:
+            lines += [
+                f"A song is in every bucket its album scored at least {facts.threshold:g} for, and in `{FALLBACK_BUCKET}` if it fits none.",
+                "",
+            ]
         named = [(key, n) for key, n in facts.bucket_songs.items() if key != FALLBACK_BUCKET]
         lines += [f"- {code(key)}: {n}" for key, n in named]
         lines.append(f"- `{FALLBACK_BUCKET}`: {facts.bucket_songs.get(FALLBACK_BUCKET, 0)}")
