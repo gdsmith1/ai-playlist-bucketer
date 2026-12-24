@@ -14,8 +14,8 @@ updates:
       actions:
         patterns: ["*"]
 
-  # Opens PRs to bump the exact pins in pyproject.toml and poetry.lock.
-  - package-ecosystem: pip
+  # Opens PRs to bump the exact pins in pyproject.toml and uv.lock.
+  - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
@@ -26,18 +26,4 @@ updates:
       prefix: build
     groups:
       python:
-        patterns: ["*"]
-
-  # Bumps the hashed pins in .github/tooling/poetry.txt (Poetry and its dependencies, installed by the workflows).
-  - package-ecosystem: pip
-    directory: /.github/tooling
-    schedule:
-      interval: weekly
-    cooldown:
-      # Only propose versions that have been public for a week. Security updates are never delayed.
-      default-days: 7
-    commit-message:
-      prefix: build
-    groups:
-      tooling:
         patterns: ["*"]

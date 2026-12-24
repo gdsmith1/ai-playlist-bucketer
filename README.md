@@ -16,16 +16,16 @@ Sorts a playlist CSV into genre buckets. Each **album** is described to `jev` on
 
 ## Install
 
-Requires Python 3.11+ and [Poetry](https://python-poetry.org/).
+Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 ```
-poetry install
+uv sync
 ```
 
 ## Usage
 
 ```
-poetry run python -m bucketer path/to/playlist.csv
+uv run python -m bucketer path/to/playlist.csv
 ```
 
 Run it from the project root: the caches and `runs/` are all resolved relative to the working directory.
@@ -119,9 +119,9 @@ You can have your playlist bucketed without cloning the repo or holding API keys
 ## Development
 
 - Clone only `main`: `git clone --single-branch --branch main https://github.com/gdsmith1/jev-playlist-bucketer.git`. The repo also holds public `request/*` branches with other people's run results, which a plain clone would fetch.
-- Run the tests with `poetry run python -m unittest discover tests`; lint with `poetry run ruff check . --exclude .claude` and `poetry run ruff format --check . --exclude .claude` (ruff is a dev dependency installed by `poetry install`; `poetry run ruff format . --exclude .claude` fixes formatting).
-- For dashboard work, `poetry run python -m bucketer --demo` writes `runs/<timestamp>-demo/dashboard.html` from synthetic data in about a second. See `bucketer/dashboard/static/THEMES.md` for how the two themes are kept apart. The dashboard is desktop-only.
+- Run the tests with `uv run python -m unittest discover tests`; lint with `uv run ruff check . --exclude .claude` and `uv run ruff format --check . --exclude .claude` (ruff is a dev dependency installed by `uv sync`; `uv run ruff format . --exclude .claude` fixes formatting).
+- For dashboard work, `uv run python -m bucketer --demo` writes `runs/<timestamp>-demo/dashboard.html` from synthetic data in about a second. See `bucketer/dashboard/static/THEMES.md` for how the two themes are kept apart. The dashboard is desktop-only.
 - `main` is protected: every change goes through a pull request with one approval and passing checks (lint and format, tests on the oldest and newest supported Python, commit messages, `pip-audit`, and the Actions lockfile). Commits and PR titles must follow [Conventional Commits](https://www.conventionalcommits.org/).
 - Releases are tags only. On every push to `main`, python-semantic-release reads the conventional commits since the last tag and, when they call for one, tags that commit `vX.Y.Z` and creates a GitHub release with generated notes (`feat` bumps the minor version and `fix`/`perf` the patch while on 0.x). It never commits, so `version` in `pyproject.toml` is a placeholder and there is no changelog file: see [Releases](../../releases).
-- Dependencies are pinned exactly in `pyproject.toml` and hashed in `poetry.lock`. Dependabot proposes weekly updates for Python packages (including the CI tooling) and GitHub Actions once a release is at least 7 days old (security fixes right away), and those PRs merge themselves when checks pass.
-- Supply chain: every workflow uses the GitHub Actions lockfile `.github/workflows/actions.lock`, which locks each action to a commit SHA, and the repo setting that requires SHA-pinned actions (`sha_pinning_required`) is on, together with a policy that refuses workflows missing from the lockfile. After changing any `uses:` line or adding a workflow, run `gh actions-lock` ([`github/gh-actions-lock`](https://github.com/github/gh-actions-lock)) and commit the result. Reusable workflow calls are local only (`./.github/workflows/*.yml`). Python packages, including Poetry itself in CI, are installed only from hash-locked files: `poetry.lock` via `poetry sync`, and `.github/tooling/poetry.txt` via `.github/tooling/install-poetry.sh`.
+- Dependencies are pinned exactly in `pyproject.toml` and hashed in `uv.lock`. Dependabot proposes weekly updates for Python packages and GitHub Actions once a release is at least 7 days old (security fixes right away), and those PRs merge themselves when checks pass.
+- Supply chain: every workflow uses the GitHub Actions lockfile `.github/workflows/actions.lock`, which locks each action to a commit SHA, and the repo setting that requires SHA-pinned actions (`sha_pinning_required`) is on, together with a policy that refuses workflows missing from the lockfile. After changing any `uses:` line or adding a workflow, run `gh actions-lock` ([`github/gh-actions-lock`](https://github.com/github/gh-actions-lock)) and commit the result. Reusable workflow calls are local only (`./.github/workflows/*.yml`). Python packages are installed in CI only from the hash-locked `uv.lock` via `uv sync --locked`; uv itself comes from the `astral-sh/setup-uv` action (an exact uv version, checksum-verified by the action).

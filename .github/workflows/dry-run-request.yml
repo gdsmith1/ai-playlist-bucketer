@@ -24,7 +24,7 @@ name: Dry-run request
 # Cache: `issues` runs only get read access to the default branch's caches, so the dry-run job (and only it) declares
 # `cache-mode: write`. The docs warn that this brings cache-poisoning risk back on a low-trust trigger; here the key is
 # per request, the entry is only ever read as data (a Last.fm JSON cache, never executed), and Python comes only from
-# poetry.lock. A save without write access is skipped silently, so the job checks that the entry exists afterwards.
+# uv.lock. A save without write access is skipped silently, so the job checks that the entry exists afterwards.
 #
 # run-name must start with "request #<n>": ttl.yml matches waiting runs to requests by it (RUN_TITLE in ci_ttl.py).
 
@@ -56,8 +56,11 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.15.3"
-      - run: .github/tooling/install-poetry.sh
-      - run: poetry sync --no-interaction --only main
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.17"
+          enable-cache: false
+      - run: uv sync --locked --no-default-groups
 
       - name: Fetch and validate the playlist CSV
         id: inputs
@@ -66,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/request"
-          poetry run python -m bucketer.ci_inputs request \
+          uv run --no-sync python -m bucketer.ci_inputs request \
             --csv "$RUNNER_TEMP/request/playlist.csv" --message "$RUNNER_TEMP/request/message.md"
 
       - name: Predict the dry run (no keys, no network)
@@ -77,7 +80,7 @@ jobs:
           token=$(python -c 'import secrets; print(secrets.token_hex(16))')
           echo "::stop-commands::${token}"
           status=0
-          poetry run python -m bucketer "$dir/playlist.csv" --dry-run --select none --similar \
+          uv run --no-sync python -m bucketer "$dir/playlist.csv" --dry-run --select none --similar \
             --run-dir "$dir/plan" --lastfm-cache "$dir/cache/lastfm.json" || status=$?
           echo "::${token}::"
           exit "$status"
@@ -169,9 +172,12 @@ jobs:
         with:
           python-version: "3.15.3"
       - if: steps.open.outputs.open == 'true'
-        run: .github/tooling/install-poetry.sh
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.17"
+          enable-cache: false
       - if: steps.open.outputs.open == 'true'
-        run: poetry sync --no-interaction --only main
+        run: uv sync --locked --no-default-groups
 
       - if: steps.open.outputs.open == 'true'
         uses: actions/download-artifact@v8.0.2
@@ -197,7 +203,7 @@ jobs:
           token=$(python -c 'import secrets; print(secrets.token_hex(16))')
           echo "::stop-commands::${token}"
           status=0
-          poetry run python -m bucketer "$RUNNER_TEMP/request/playlist.csv" --dry-run --similar \
+          uv run --no-sync python -m bucketer "$RUNNER_TEMP/request/playlist.csv" --dry-run --similar \
             --run-dir out --lastfm-cache cache/lastfm.json --max-lastfm-calls 8000 --max-minutes 240 || status=$?
           echo "::${token}::"
           exit "$status"
