@@ -90,7 +90,7 @@ class DecideTest(unittest.TestCase):
         accepted, message = decide(plan(calls=MAX_LASTFM_CALLS, minutes=MAX_MINUTES), MAX_DASHBOARDS - 1)
         self.assertTrue(accepted)
         self.assertIn("waiting for the owner's approval", message)
-        self.assertIn("8,000 Last.fm calls", message)
+        self.assertIn("15,000 Last.fm calls", message)
         self.assertIn("about 240 minutes", message)
 
     def test_short_runs_read_naturally(self):
@@ -100,7 +100,7 @@ class DecideTest(unittest.TestCase):
     def test_refuses_over_the_lastfm_call_cap(self):
         accepted, message = decide(plan(calls=MAX_LASTFM_CALLS + 1), 0)
         self.assertFalse(accepted)
-        self.assertIn("8,001 Last.fm calls", message)
+        self.assertIn("15,001 Last.fm calls", message)
         self.assertIn("closed", message)
 
     def test_refuses_over_the_duration_cap(self):

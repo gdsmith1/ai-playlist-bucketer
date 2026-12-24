@@ -72,7 +72,7 @@ from .ci_ttl import parse_time, read_lines, read_objects
 
 # Caps of a dry run. The workflow passes the same numbers to the CLI as --max-lastfm-calls and
 # --max-minutes; tests/test_ci_request.py checks that they match.
-MAX_LASTFM_CALLS = 8000
+MAX_LASTFM_CALLS = 15000
 MAX_MINUTES = 240
 MAX_DASHBOARDS = 10
 

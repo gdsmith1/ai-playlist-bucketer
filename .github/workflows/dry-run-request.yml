@@ -204,7 +204,7 @@ jobs:
           echo "::stop-commands::${token}"
           status=0
           uv run --no-sync python -m bucketer "$RUNNER_TEMP/request/playlist.csv" --dry-run --similar \
-            --run-dir out --lastfm-cache cache/lastfm.json --max-lastfm-calls 8000 --max-minutes 240 || status=$?
+            --run-dir out --lastfm-cache cache/lastfm.json --max-lastfm-calls 15000 --max-minutes 240 || status=$?
           echo "::${token}::"
           exit "$status"
 
