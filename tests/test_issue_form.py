@@ -48,7 +48,7 @@ class IssueFormTest(unittest.TestCase):
         checkboxes = self.of_type("checkboxes")
         self.assertEqual(len(checkboxes), 1)
         heading, option = value(checkboxes[0], "label")
-        self.assertEqual(CONSENT, f"### {heading}\n\n- [X] {option}")
+        self.assertEqual(CONSENT, f"### {heading}\n\n- [x] {option}")
         self.assertEqual(value(checkboxes[0], "required"), ["true"])
 
     def test_applies_request_label(self):

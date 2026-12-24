@@ -6,7 +6,9 @@ append `accepted=true|false` to $GITHUB_OUTPUT and, when rejected, write a short
 to --message.
 
 `request --csv PATH --message PATH` reads the issue body from ISSUE_BODY, finds the playlist upload under the form's
-"Playlist CSV" heading, downloads it from GitHub and validates it. Accepted: the CSV is written to --csv.
+"Playlist CSV" heading, downloads it from GitHub and validates it. Accepted: the CSV is written to --csv. An upload link is
+`https://github.com/user-attachments/files/<numeric id>/<name>`; on a public repo it downloads without auth, through one
+redirect to a pre-signed `objects.githubusercontent.com` URL.
 
 `run --recommended PATH --custom PATH --message PATH` reads a Run command comment from COMMENT_BODY and the request's
 recommended buckets from --recommended (`recommended_buckets.json` on `request/<n>`). Accepted comments:
