@@ -10,11 +10,18 @@ from bucketer import ci_inputs
 from bucketer.ci_inputs import Rejected, download, find_upload, validate_csv
 
 # Issue-form bodies as GitHub renders them: "### <label>", a blank line, then the value; an upload is a Markdown link,
-# an empty field is "_No response_" and a ticked checkbox "- [X] <label>". Built from the documented format; replace or
-# add a body copied from a real request (`gh issue view <n> --json body`) once the form exists (#26).
+# an empty field is "_No response_" and a ticked checkbox "- [x] <label>". REAL_BODY is a real request's body exactly as
+# `gh api repos/<owner>/<repo>/issues/<n> --jq .body` returns it (LF line ends, no trailing newline); `body` rebuilds it.
 URL = "https://github.com/user-attachments/files/24680135/playlist.csv"
+REAL_URL = "https://github.com/user-attachments/files/36785761/blend-playlist.csv"
+REAL_BODY = (
+    "### Playlist CSV\n\n"
+    "[blend-playlist.csv](https://github.com/user-attachments/files/36785761/blend-playlist.csv)\n\n"
+    "### Consent\n\n"
+    "- [x] Your playlist, dashboards and results are public on GitHub Pages until about a week after this request closes."
+)
 CONSENT = (
-    "### Consent\n\n- [X] Your playlist, dashboards and results are public on GitHub Pages until about a week after this request closes."
+    "### Consent\n\n- [x] Your playlist, dashboards and results are public on GitHub Pages until about a week after this request closes."
 )
 
 
@@ -64,6 +71,9 @@ class FindUploadTest(unittest.TestCase):
     def test_valid_body(self):
         self.assertEqual(find_upload(VALID), URL)
         self.assertEqual(find_upload(VALID.replace("\n", "\r\n")), URL)
+
+    def test_fixture_helper_matches_a_real_body(self):
+        self.assertEqual(body(f"[blend-playlist.csv]({REAL_URL})"), REAL_BODY)
 
     def test_no_upload(self):
         self.assertEqual(self.rejected(body("_No response_")), ci_inputs.MISSING_UPLOAD)
@@ -177,9 +187,10 @@ class MainTest(unittest.TestCase):
 
     def run_main(self, issue_body, response):
         env = {"ISSUE_BODY": issue_body, "GITHUB_OUTPUT": self.output}
+        self.session = session_returning(response)
         with (
             mock.patch.dict(os.environ, env),
-            mock.patch.object(ci_inputs, "make_session", return_value=session_returning(response)),
+            mock.patch.object(ci_inputs, "make_session", return_value=self.session),
             mock.patch("sys.stderr"),
         ):
             ci_inputs.main(["request", "--csv", self.csv, "--message", self.message])
@@ -191,6 +202,12 @@ class MainTest(unittest.TestCase):
         with open(self.csv, newline="") as f:
             self.assertEqual(f.read(), CSV)
         self.assertFalse(os.path.exists(self.message))
+
+    def test_real_body_accepted(self):
+        self.assertEqual(self.run_main(REAL_BODY, FakeResponse()), "accepted=true\n")
+        self.session.get.assert_called_once_with(REAL_URL, stream=True, timeout=ci_inputs.TIMEOUT, allow_redirects=True)
+        with open(self.csv, newline="") as f:
+            self.assertEqual(f.read(), CSV)
 
     def test_rejected_writes_message(self):
         self.assertEqual(self.run_main(body("_No response_"), FakeResponse()), "accepted=false\n")
