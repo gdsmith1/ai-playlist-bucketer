@@ -1,0 +1,263 @@
+{
+  "hard_rock": {
+    "description": "Albums tagged hard rock, classic rock, heavy metal, in the vein of Scorpions, Black Sabbath, Dio.",
+    "tags": [
+      "hard rock",
+      "classic rock",
+      "heavy metal"
+    ],
+    "albums": 715,
+    "songs": 2426
+  },
+  "new_wave": {
+    "description": "Albums tagged new wave, post-punk, in the vein of Tubeway Army, DEVO, Ministry, The Cure, Killing Joke, New Order.",
+    "tags": [
+      "new wave",
+      "post-punk"
+    ],
+    "albums": 379,
+    "songs": 1180
+  },
+  "progressive_rock": {
+    "description": "Albums tagged progressive rock, in the vein of Rush, David Gilmour, Pink Floyd, The Pineapple Thief, The Alan Parsons Project.",
+    "tags": [
+      "progressive rock"
+    ],
+    "albums": 259,
+    "songs": 910
+  },
+  "indie_rock": {
+    "description": "Albums tagged indie rock, in the vein of Thingy, Jets To Brazil, Pinback, Built To Spill.",
+    "tags": [
+      "indie rock"
+    ],
+    "albums": 332,
+    "songs": 891
+  },
+  "punk": {
+    "description": "Albums tagged punk, punk rock, in the vein of Tubeway Army; Gary Numan, Jawbreaker, The Clash, Rancid, Minutemen, Ramones.",
+    "tags": [
+      "punk",
+      "punk rock"
+    ],
+    "albums": 299,
+    "songs": 807
+  },
+  "alternative_metal": {
+    "description": "Albums tagged alternative metal, nu metal, in the vein of Deftones, The Blank Theory.",
+    "tags": [
+      "alternative metal",
+      "nu metal"
+    ],
+    "albums": 174,
+    "songs": 772
+  },
+  "grunge": {
+    "description": "Albums tagged grunge, in the vein of Jerry Cantrell, Alice In Chains, Nirvana, Stone Temple Pilots.",
+    "tags": [
+      "grunge"
+    ],
+    "albums": 210,
+    "songs": 756
+  },
+  "progressive_metal": {
+    "description": "Albums tagged progressive metal, in the vein of TOOL, Mastodon, Peach gb.",
+    "tags": [
+      "progressive metal"
+    ],
+    "albums": 180,
+    "songs": 681
+  },
+  "stoner_rock": {
+    "description": "Albums tagged stoner rock, stoner metal, stoner, in the vein of Red Fang, Orange Goblin, The Atomic Bitchwax, Kyuss, Goblin Cock; Rob Crow, Scissorfight.",
+    "tags": [
+      "stoner rock",
+      "stoner metal",
+      "stoner"
+    ],
+    "albums": 198,
+    "songs": 663
+  },
+  "death_metal": {
+    "description": "Albums tagged death metal, technical death metal, brutal death metal, in the vein of Dying Fetus, Decrepit Birth, Suffocation, Cenotaph, Nile.",
+    "tags": [
+      "death metal",
+      "technical death metal",
+      "brutal death metal"
+    ],
+    "albums": 191,
+    "songs": 604
+  },
+  "hardcore": {
+    "description": "Albums tagged hardcore, hardcore punk, in the vein of Deadline, Gorilla Biscuits, Youth Brigade, Suicidal Tendencies, Circle Jerks.",
+    "tags": [
+      "hardcore",
+      "hardcore punk"
+    ],
+    "albums": 167,
+    "songs": 473
+  },
+  "sludge": {
+    "description": "Albums tagged sludge, doom metal, sludge metal, in the vein of Crowbar, Bongripper, Melvins, Floor, Conan.",
+    "tags": [
+      "sludge",
+      "doom metal",
+      "sludge metal"
+    ],
+    "albums": 140,
+    "songs": 470
+  },
+  "industrial": {
+    "description": "Albums tagged industrial, industrial rock, industrial metal, in the vein of Marilyn Manson, Nine Inch Nails, Stabbing Westward, Lard.",
+    "tags": [
+      "industrial",
+      "industrial rock",
+      "industrial metal"
+    ],
+    "albums": 142,
+    "songs": 418
+  },
+  "thrash_metal": {
+    "description": "Albums tagged thrash metal, speed metal, in the vein of Megadeth, Early Man, Anthrax, Slayer, Metallica.",
+    "tags": [
+      "thrash metal",
+      "speed metal"
+    ],
+    "albums": 122,
+    "songs": 407
+  },
+  "post_hardcore": {
+    "description": "Albums tagged post-hardcore, in the vein of Orange 9mm, Drive Like Jehu, Unwound, Quicksand, H\u00fcsker D\u00fc.",
+    "tags": [
+      "post-hardcore"
+    ],
+    "albums": 109,
+    "songs": 384
+  },
+  "psychedelic_rock": {
+    "description": "Albums tagged psychedelic rock, psychedelic, in the vein of Pond, Syd Barrett, The Wytches, King Buffalo, The Black Angels.",
+    "tags": [
+      "psychedelic rock",
+      "psychedelic"
+    ],
+    "albums": 128,
+    "songs": 363
+  },
+  "blues_rock": {
+    "description": "Albums tagged blues rock, blues, in the vein of Stevie Ray Vaughan, Gary Clark Jr., The Black Keys, Blues Traveler, Jeff Beck.",
+    "tags": [
+      "blues rock",
+      "blues"
+    ],
+    "albums": 102,
+    "songs": 306
+  },
+  "noise_rock": {
+    "description": "Albums tagged noise rock, noise, in the vein of HEALTH, HEALTH; Window Weather.",
+    "tags": [
+      "noise rock",
+      "noise"
+    ],
+    "albums": 101,
+    "songs": 285
+  },
+  "post_rock": {
+    "description": "Albums tagged post-rock, post-metal, in the vein of Pelican, Russian Circles.",
+    "tags": [
+      "post-rock",
+      "post-metal"
+    ],
+    "albums": 85,
+    "songs": 256
+  },
+  "experimental": {
+    "description": "Albums tagged experimental, in the vein of Les Claypool, Sausage, Recoil, Lee Ranaldo.",
+    "tags": [
+      "experimental"
+    ],
+    "albums": 107,
+    "songs": 253
+  },
+  "shoegaze": {
+    "description": "Albums tagged shoegaze, in the vein of Team Sleep, A Place To Bury Strangers, Catherine Wheel, Autolux.",
+    "tags": [
+      "shoegaze"
+    ],
+    "albums": 63,
+    "songs": 253
+  },
+  "synthpop": {
+    "description": "Albums tagged synthpop, in the vein of Depeche Mode.",
+    "tags": [
+      "synthpop"
+    ],
+    "albums": 66,
+    "songs": 229
+  },
+  "progressive": {
+    "description": "Albums tagged progressive, in the vein of Suns of the Tundra, Oceansize, The Fall of Troy.",
+    "tags": [
+      "progressive"
+    ],
+    "albums": 59,
+    "songs": 221
+  },
+  "guitar_virtuoso": {
+    "description": "Albums tagged guitar virtuoso, instrumental rock, in the vein of Joe Satriani, Paul Gilbert, Eric Johnson.",
+    "tags": [
+      "guitar virtuoso",
+      "instrumental rock"
+    ],
+    "albums": 47,
+    "songs": 216
+  },
+  "math_rock": {
+    "description": "Albums tagged math rock, in the vein of Thingy, Don Caballero, Hella.",
+    "tags": [
+      "math rock"
+    ],
+    "albums": 61,
+    "songs": 207
+  },
+  "british": {
+    "description": "Albums tagged british, in the vein of Little Barrie, Morrissey, Johnny Marr.",
+    "tags": [
+      "british"
+    ],
+    "albums": 84,
+    "songs": 179
+  },
+  "garage_rock": {
+    "description": "Albums tagged garage rock, in the vein of The White Stripes, Death, Meatbodies, The Hives, Death From Above 1979, Eagles Of Death Metal.",
+    "tags": [
+      "garage rock"
+    ],
+    "albums": 80,
+    "songs": 177
+  },
+  "post_grunge": {
+    "description": "Albums tagged post-grunge, in the vein of Creed, Puddle Of Mudd, The Goo Goo Dolls.",
+    "tags": [
+      "post-grunge"
+    ],
+    "albums": 55,
+    "songs": 177
+  },
+  "pop_punk": {
+    "description": "Albums tagged pop punk, in the vein of Smoking Popes, Sum 41, blink-182.",
+    "tags": [
+      "pop punk"
+    ],
+    "albums": 38,
+    "songs": 168
+  },
+  "funk": {
+    "description": "Albums tagged funk, funk metal, in the vein of Les Claypool, Primus, Infectious Grooves, Infectious Grooves; Ozzy Osbourne.",
+    "tags": [
+      "funk",
+      "funk metal"
+    ],
+    "albums": 57,
+    "songs": 161
+  }
+}
