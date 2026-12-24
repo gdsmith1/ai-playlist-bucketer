@@ -1,0 +1,141 @@
+name: Purge requests
+
+# Instant cleanup for the owner, started by hand (Actions tab -> Purge requests -> Run workflow): removes every request now
+# instead of waiting for the daily TTL (ttl.yml).
+#   - closes all open `bucket-request` issues, with a comment;
+#   - cancels every run of those requests (and of any request that still has a branch) that is waiting for approval,
+#     queued or in progress, so nothing publishes again after the delete;
+#   - deletes every `request/<n>` and `request/<n>-run<k>` branch and every `lastfm-request-<n>` Actions cache, whatever
+#     its age or state (the decisions live in ci_ttl `purge`, tested offline);
+#   - redeploys Pages (deploy-pages.yml), so every dashboard returns 404.
+# Only the owner can start it, and only after typing `delete all requests` in the confirm input. The input is used in the
+# job's `if:` only, never in a shell command. Other branches (main, dependabot/**) and other caches are never touched,
+# and the Last.fm/jev caches inside run folders go with their branches. It uses no secrets, only the workflow token.
+# Shares the `ttl` concurrency group, so it never overlaps the daily cleanup.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type `delete all requests` to close every open request and delete every request branch and cache"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ttl
+  cancel-in-progress: false
+
+jobs:
+  purge:
+    if: github.actor == github.repository_owner && inputs.confirm == 'delete all requests'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      # Branch deletion; the branch ruleset lets the workflow token write only request/** branches.
+      contents: write
+      # Cancel runs, delete caches.
+      actions: write
+      # Close the open requests.
+      issues: write
+    outputs:
+      deleted: ${{ steps.delete.outputs.deleted }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15.3"
+
+      - name: Close open requests and cancel their runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMENT: >-
+            The owner removed all requests, so this request has been closed, its runs were cancelled and its dashboards
+            and results are being deleted now. To run again, open a new request.
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/purge"
+          mkdir -p "$dir"
+          gh api --paginate "repos/${GH_REPO}/issues?state=open&labels=bucket-request&per_page=100" \
+            --jq '.[] | select(.pull_request == null) | .number' > "$dir/open.txt"
+          gh api --paginate "repos/${GH_REPO}/git/matching-refs/heads/request/" --jq '.[].ref' > "$dir/refs.txt"
+          gh cache list --key lastfm-request- --limit 1000 --json key --jq '.[].key' > "$dir/caches.txt"
+          python -m bucketer.ci_ttl numbers "$dir/refs.txt" "$dir/caches.txt" > "$dir/with-branches.txt"
+          sort -un "$dir/open.txt" "$dir/with-branches.txt" > "$dir/numbers.txt"
+          echo "Open requests: $(wc -l < "$dir/open.txt"), requests with branches or caches: $(wc -l < "$dir/with-branches.txt")" >> "$GITHUB_STEP_SUMMARY"
+
+          # Close first, so a run that isn't cancelled in time stops on its own (the request workflows check the issue).
+          while read -r number; do
+            gh issue close "$number" --reason "not planned" --comment "$COMMENT" < /dev/null
+            echo "- closed #${number}" >> "$GITHUB_STEP_SUMMARY"
+          done < "$dir/open.txt"
+
+          : > "$dir/runs.jsonl"
+          for status in waiting queued in_progress; do
+            gh api --paginate "repos/${GH_REPO}/actions/runs?status=${status}&per_page=100" \
+              --jq '.workflow_runs[] | {id, event, display_title}' >> "$dir/runs.jsonl"
+          done
+          python -m bucketer.ci_ttl waiting-runs "$dir/runs.jsonl" "$dir/numbers.txt" > "$dir/cancel.txt"
+          while read -r run number; do
+            if gh run cancel "$run" < /dev/null; then
+              echo "- cancelled run ${run} of #${number}" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::could not cancel run ${run} of #${number}"
+            fi
+          done < "$dir/cancel.txt"
+          # Give cancelled publish runs a moment to stop before their branches are listed and deleted.
+          sleep 20
+
+      - name: Delete every request branch and cache
+        id: delete
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/purge"
+          gh api --paginate "repos/${GH_REPO}/git/matching-refs/heads/request/" --jq '.[].ref' > "$dir/refs.txt"
+          gh cache list --key lastfm-request- --limit 1000 --json key --jq '.[].key' > "$dir/caches.txt"
+          python -m bucketer.ci_ttl purge "$dir/refs.txt" "$dir/caches.txt" > "$dir/targets.txt"
+          echo "Items to delete: $(wc -l < "$dir/targets.txt")" >> "$GITHUB_STEP_SUMMARY"
+
+          # Keep going past a failed delete so the deploy still runs for what was deleted; fail at the end instead.
+          deleted=false
+          errors=0
+          while read -r kind name; do
+            if [ "$kind" = branch ]; then
+              if gh api -X DELETE "repos/${GH_REPO}/git/refs/heads/${name}" < /dev/null; then
+                deleted=true
+                echo "- deleted branch ${name}" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::error::could not delete branch ${name}"
+                errors=$((errors + 1))
+              fi
+            else
+              if gh cache delete "$name" < /dev/null; then
+                echo "- deleted cache ${name}" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::warning::could not delete cache ${name} (it may have been evicted meanwhile)"
+              fi
+            fi
+          done < "$dir/targets.txt"
+          echo "deleted=${deleted}" >> "$GITHUB_OUTPUT"
+          echo "errors=${errors}" >> "$GITHUB_OUTPUT"
+
+      - name: Fail if a branch couldn't be deleted
+        if: steps.delete.outputs.errors != '0'
+        run: exit 1
+
+  deploy:
+    # Only when a branch was deleted; the deployed site then holds just the root page. If this fails, re-run it.
+    needs: purge
+    if: ${{ !cancelled() && needs.purge.outputs.deleted == 'true' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy-pages.yml

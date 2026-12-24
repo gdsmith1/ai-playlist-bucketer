@@ -114,7 +114,7 @@ You can have your playlist bucketed without cloning the repo or holding API keys
 - At most 10 dashboards live at once; new requests and runs are refused until one expires.
 - Real runs never call Last.fm: they reuse the dry run's data (kept 7 days without use) and the playlist (kept 30 days), after which you need a new request.
 
-**Expiry.** A request with no activity for 7 days is closed (runs still waiting for approval are cancelled). About 7 days after a request closes, its branches and dashboards are deleted.
+**Expiry.** A request with no activity for 7 days is closed (runs still waiting for approval are cancelled). About 7 days after a request closes, its branches and dashboards are deleted. The owner can remove everything at once with the "Purge requests" workflow (Actions tab, owner only, asks to type `delete all requests`).
 
 ## Development
 
