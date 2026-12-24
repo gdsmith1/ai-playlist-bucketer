@@ -208,6 +208,32 @@ class CommandTest(unittest.TestCase):
                 ci_request.main(["comment", "--run-dir", ".", "--issue", bad, "--site-url", SITE, "--output", "x"])
 
 
+class PurgeWorkflowTest(unittest.TestCase):
+    """purge-requests.yml: owner only, explicit confirmation, no input or secret in a shell command."""
+
+    def setUp(self):
+        self.text = (WORKFLOWS / "purge-requests.yml").read_text(encoding="utf-8")
+
+    def test_only_the_owner_after_typing_the_confirmation(self):
+        self.assertIn("github.actor == github.repository_owner && inputs.confirm == 'delete all requests'", self.text)
+        self.assertEqual(self.text.count("inputs.confirm"), 1)
+        self.assertIn("workflow_dispatch:", self.text)
+        for trigger in ("schedule:", "issues:", "issue_comment:", "pull_request"):
+            self.assertNotIn(f"\n  {trigger}", self.text)
+
+    def test_no_expressions_inside_run_and_no_secrets(self):
+        blocks = run_blocks(self.text)
+        self.assertGreater(len(blocks), 1)
+        for block in blocks:
+            self.assertNotIn("${{", block)
+        self.assertNotIn("secrets.", self.text)
+        self.assertRegex(self.text, r"(?m)^permissions: \{\}$")
+
+    def test_same_concurrency_group_as_the_daily_cleanup(self):
+        self.assertIn("group: ttl", self.text)
+        self.assertIn("group: ttl", (WORKFLOWS / "ttl.yml").read_text(encoding="utf-8"))
+
+
 class WorkflowTest(unittest.TestCase):
     """dry-run-request.yml stays in step with the module and with the injection rules."""
 

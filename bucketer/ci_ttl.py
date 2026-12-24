@@ -13,6 +13,8 @@ deleting the wrong thing.
     python -m bucketer.ci_ttl waiting-runs RUNS NUMBERS     -> "<run id> <issue number>" to cancel
     python -m bucketer.ci_ttl numbers REFS CACHE_KEYS       -> issue numbers that still have branches or caches
     python -m bucketer.ci_ttl cleanup REFS CACHE_KEYS ISSUES -> "branch request/<n>[-run<k>]" or "cache lastfm-request-<n>"
+    python -m bucketer.ci_ttl purge REFS CACHE_KEYS         -> the same lines for every request branch and cache, whatever its age
+                                                               (purge-requests.yml, the admin's instant cleanup)
 
 `--now` (ISO 8601 with a timezone) replaces the current time, for manual checks.
 """
@@ -127,6 +129,11 @@ def cleanup(refs: Iterable[str], keys: Iterable[str], issues: Iterable[dict], no
     return branches, caches
 
 
+def purge(refs: Iterable[str], keys: Iterable[str]) -> tuple[list[str], list[str]]:
+    """(branches, cache keys) of every request, regardless of age or state. Names that aren't request names are left alone."""
+    return sorted(branch_names(refs)), sorted(cache_keys(keys))
+
+
 def read_lines(path: str) -> list[str]:
     with open(path, encoding="utf-8") as handle:
         return [line.rstrip("\n") for line in handle if line.strip()]
@@ -160,6 +167,9 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("refs", help="full refs, one per line")
     command.add_argument("caches", help="cache keys, one per line")
     command.add_argument("issues", help="JSON lines: {number, state, closed_at}")
+    command = commands.add_parser("purge", help="every request branch and cache, whatever its age")
+    command.add_argument("refs", help="full refs, one per line")
+    command.add_argument("caches", help="cache keys, one per line")
     args = parser.parse_args(argv)
     now = args.now or datetime.now(UTC)
 
@@ -169,6 +179,9 @@ def main(argv: list[str] | None = None) -> int:
         lines = [f"{run} {n}" for run, n in waiting_runs(read_objects(args.runs), read_numbers(args.numbers))]
     elif args.command == "numbers":
         lines = [str(n) for n in request_numbers(read_lines(args.refs), read_lines(args.caches))]
+    elif args.command == "purge":
+        branches, caches = purge(read_lines(args.refs), read_lines(args.caches))
+        lines = [f"branch {b}" for b in branches] + [f"cache {c}" for c in caches]
     else:
         branches, caches = cleanup(read_lines(args.refs), read_lines(args.caches), read_objects(args.issues), now)
         lines = [f"branch {b}" for b in branches] + [f"cache {c}" for c in caches]

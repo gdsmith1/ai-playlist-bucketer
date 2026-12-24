@@ -7,7 +7,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 
 from bucketer import ci_ttl
-from bucketer.ci_ttl import branch_names, cache_keys, cleanup, expired, inactive, request_numbers, waiting_runs
+from bucketer.ci_ttl import branch_names, cache_keys, cleanup, expired, inactive, purge, request_numbers, waiting_runs
 
 NOW = datetime(2026, 12, 21, 4, 17, tzinfo=UTC)
 
@@ -126,6 +126,23 @@ class CleanupTest(unittest.TestCase):
         self.assertEqual(cleanup([], [], [], NOW), ([], []))
 
 
+class PurgeTest(unittest.TestCase):
+    def test_every_request_branch_and_cache_whatever_its_age(self):
+        refs = ["refs/heads/request/3", "refs/heads/request/3-run1", "refs/heads/request/9", "refs/heads/main"]
+        keys = ["lastfm-request-3", "lastfm-request-9", "something-else"]
+        self.assertEqual(
+            purge(refs, keys),
+            (["request/3", "request/3-run1", "request/9"], ["lastfm-request-3", "lastfm-request-9"]),
+        )
+
+    def test_names_that_are_not_request_names_are_left_alone(self):
+        refs = ["refs/heads/request/a", "refs/heads/request/1/2", "refs/heads/request/0", "refs/heads/dependabot/uv/x"]
+        self.assertEqual(purge(refs, ["lastfm-request-x", "lastfm-request-"]), ([], []))
+
+    def test_nothing_live_is_a_no_op(self):
+        self.assertEqual(purge([], []), ([], []))
+
+
 class MainTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -179,6 +196,13 @@ class MainTest(unittest.TestCase):
             self.run_main("cleanup", refs, keys, issues),
             ["branch request/3", "branch request/3-run1", "cache lastfm-request-3"],
         )
+
+    def test_purge_ignores_issues_and_age(self):
+        refs = self.write("refs", ["refs/heads/request/9", "refs/heads/main"])
+        keys = self.write("keys", ["lastfm-request-9"])
+        self.assertEqual(self.run_main("purge", refs, keys), ["branch request/9", "cache lastfm-request-9"])
+        empty = self.write("empty", [])
+        self.assertEqual(self.run_main("purge", empty, empty), [])
 
     def test_malformed_lines_raise(self):
         with self.assertRaises(TypeError):
