@@ -53,7 +53,7 @@ uv run cz check --rev-range origin/main..HEAD
 - `other` is reserved for albums that fit no bucket and is never sent to the model.
 - Last.fm is throttled to the terms' limit (about 2 requests/s); don't parallelize calls.
 - Recommended buckets come from tag co-occurrence because Last.fm's `tag.getSimilar` returns nothing in practice.
-- **Say "the model", never jev, in anything a user reads**: the README, `-h`, the dashboard's visible text, the issue form, bot comments, `summary.md` and CLI exit messages (they can reach `summary.md`). Identifiers, data keys, file names and flags like `--max-jev-calls` keep `jev`.
+- **Say "the model", never jev, in anything a user reads**: the README, `-h`, the dashboard's visible text, the issue form, bot comments, `summary.md` and CLI exit messages (they can reach `summary.md`). Identifiers, data keys, file names and flags like `--max-jev-calls` keep `jev`. One exception, at the owner's request: the README's "Powered by" credit line names jev (and Spotlistr and Last.fm) with links. Keep it.
 - Request instructions live in the issue form and the bot comments, not the README, whose request section stays an overview without commands, limits or expiry details.
 - The dashboard is desktop-only: don't design, test or fix narrow layouts.
 - Tests are offline; add them alongside new behavior.
