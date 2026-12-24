@@ -3,7 +3,8 @@ name: Run command
 # A Run command (a new comment starting with `/run`) on a bucket request, by the request's author or the owner. Edited
 # comments do nothing (only `created` triggers this), and every other comment skips all jobs.
 #   plan       no secrets: refuses a closed request, one with no dry run yet, a requester with 3 real runs across their
-#              open requests or 10 live dashboards (bucketer.ci_request run-limits); checks out `request/<n>` for its
+#              open requests (unless their numeric id is in run-limit-bypass.txt next to this file, read from the default
+#              branch's checkout) or 10 live dashboards (bucketer.ci_request run-limits); checks out `request/<n>` for its
 #              recommended_buckets.json, finds the dry run's workflow run from that commit and downloads its checked
 #              `playlist` artifact (run-source), restores the `lastfm-request-<n>` Actions cache (read only), parses the
 #              comment with bucketer.ci_inputs, runs the key-less plan mode and refuses over $1.00, over 240 minutes or
@@ -90,7 +91,8 @@ jobs:
           gh api --paginate "repos/${GH_REPO}/issues?state=open&labels=bucket-request&per_page=100" \
             --jq '.[] | {number, author: .user.id, pull_request: (.pull_request != null)}' > "$dir/open.jsonl"
           python -m bucketer.ci_request run-limits --refs "$dir/refs.txt" --issues "$dir/open.jsonl" \
-            --author "$AUTHOR_ID" --issue "$NUMBER" --state "$STATE" --message "$dir/message.md"
+            --author "$AUTHOR_ID" --bypass .github/workflows/run-limit-bypass.txt \
+            --issue "$NUMBER" --state "$STATE" --message "$dir/message.md"
 
       - name: Check out the dry run
         if: steps.limits.outputs.accepted == 'true'
