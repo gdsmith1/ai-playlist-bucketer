@@ -23,8 +23,8 @@ target-version = "py311"
 
 [dependency-groups]
 dev = [
-    "ruff==0.17.7",
-    "commitizen==4.20.1",
+    "ruff==0.17.8",
+    "commitizen==4.21.1",
     "pip-audit==2.10.1",
 ]
 release = [
